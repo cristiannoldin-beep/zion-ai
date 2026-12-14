@@ -1,6 +1,6 @@
 # zion-ai
 
-Regras, skills e agentes de papel para agentes de código, com o Pi como runtime principal e o Claude Code como opcional.
+Regras, skills e perfis Zion para Claude Code, Codex e Pi.
 
 ## Papéis
 
@@ -22,7 +22,7 @@ Fluxo: Supervisor → aprovação do usuário → Coder → Reviewer (+ SecOps, 
 |---|---|
 | `AGENTS.md` | Regras globais e fluxo |
 | `skills/zion-*` | Skills (lista em `skills.txt` e `docs/skills.md`) |
-| `agents/pi`, `agents/claude` | Definições dos subagentes de papel |
+| `agents/claude`, `agents/codex`, `agents/pi-extension` | Definições de perfis para os runtimes e a extensão zion-subagents |
 | `docs/` | Modelos, stack, commits, ferramentas |
 | `setup.sh` | Instalação |
 | `agents/mark`, `skills/mark`, `skills/mave` | Backup, não instalados |
@@ -30,34 +30,39 @@ Fluxo: Supervisor → aprovação do usuário → Coder → Reviewer (+ SecOps, 
 ## Instalação
 
 ```sh
-sh setup.sh --list [alvos...]            # mostra o que será removido, movido para backup, clonado e linkado
+sh setup.sh --list [alvos...]            # mostra o que será removido, movido para backup e linkado
 sh setup.sh --install [alvos...] [--yes] # instala os alvos escolhidos
-sh setup.sh --install                    # sem alvos, abre um menu (ex.: 1 2)
-sh setup.sh --install --claude           # apelido de: full claude-full
+sh setup.sh --install all                # instala o conteúdo para todos os alvos suportados
+sh setup.sh --install --claude --codex   # configura Claude Code e Codex completos
+sh setup.sh --install --pi               # instala skills, instruções e perfis para Pi
 ```
 
 | Alvo | Instala |
 |---|---|
-| `full` | Pi completo: skills, `AGENTS.md`, extensão zion-subagents, agentes e rtk |
+| `all` | Conteúdo para Pi, Claude Code, Codex, Antigravity, OpenCode e Copilot |
+| `full` | Claude Code e Codex completos, com limpeza do legado |
+| `pi` | Skills em `~/.pi/agent/skills`, instruções em `~/.pi/agent/AGENTS.md` e perfis da extensão em `~/.pi/agent/agents` |
 | `claude` | Skills em `~/.claude/skills` |
 | `codex` | Skills em `~/.agents/skills` |
 | `agy` | Skills em `~/.gemini/antigravity/skills` |
 | `opencode` | Skills em `~/.config/opencode/skills` |
 | `copilot` | Skills em `~/.copilot/skills` |
-| `claude-full` | `claude` + agentes, `~/.claude/CLAUDE.md` e rtk |
+| `claude-full` ou `--claude` | `claude` + agentes Markdown e `~/.claude/CLAUDE.md` |
+| `codex-full` ou `--codex` | `codex` + agentes TOML e `~/.codex/AGENTS.md` |
 
-O `--install`:
+Sem alvo, `--install` mostra o uso e encerra sem instalar. Pi core reconhece skills no formato Agent Skills e instruções em `AGENTS.md`, mas não oferece perfis de subagente. Os dotfiles já referenciam a extensão de usuário [zion-subagents](https://github.com/ze-fernando/zion-subagents); `--pi` instala os seis perfis no formato Markdown YAML dela, em `~/.pi/agent/agents` (ou `$PI_CODING_AGENT_DIR/agents`), sem instalar a extensão. O bloco Zion é atualizado em `~/.pi/agent/AGENTS.md` (ou `$PI_CODING_AGENT_DIR/AGENTS.md`), preservando instruções pessoais e blocos ai-memory.
 
-1. no `full`, apaga instalações antigas (ai-docs e AI Forge); em todos os alvos, nas pastas de skills escolhidas, remove links simbólicos de terceiros e move itens reais (pastas e arquivos, inclusive `zion-*` antigos) para `<nome>.backup-<data>`, sem apagar nada real; preserva `ai-memory-*`, `herdr-board`, itens iniciados por ponto e entradas `*.backup-*`. `~/.agents/skills` é compartilhada entre agentes, então o alvo `codex` mexe nela para todos que a usam;
-2. clona, em commits fixados, o [Impeccable](https://github.com/pbakaus/impeccable) e, no `full`, a extensão [zion-subagents](https://github.com/ze-fernando/zion-subagents) em `~/.local/share/zion`;
-3. linka as skills (e, conforme o alvo, agentes, extensão e `AGENTS.md`);
-4. configura o [rtk](https://github.com/rtk-ai/rtk) no `full` e no `claude-full`.
+O que acontece na instalação
 
-Nenhuma remoção ocorre fora de `$HOME` real, e se a limpeza listar um caminho recusado nada é apagado. As variáveis `ZION_IMPECCABLE_*` e `ZION_SUBAGENTS_*` só valem com `ZION_SETUP_TEST=1`. O OpenCode não é mais apagado. Claude Code, Codex e Pi continuam instalados com suas configurações. Testes: `sh tests/setup.test.sh`.
+1. No `full`, remove as instalações antigas do ai-docs e do AI Forge. Nas pastas de skills dos alvos escolhidos, remove links simbólicos de terceiros e move pastas e arquivos reais para `<nome>.backup-<data>`. Preserva `ai-memory-*`, `herdr-board`, itens iniciados por ponto e entradas `*.backup-*`. Os alvos do Codex atualizam `~/.agents/skills`, que é compartilhada com outros runtimes.
+2. Cria os links das skills Zion e, nos alvos completos, dos perfis de agente nativos.
+3. Nos alvos completos, atualiza o bloco de instruções do Zion no arquivo local de cada runtime. As instruções pessoais e os blocos do ai-memory são preservados. Rode o setup novamente para atualizar a cópia das regras após mudanças no checkout.
+
+O instalador não baixa conteúdo externo nem instala ou configura runtimes e ferramentas. Os destinos são validados contra o `$HOME` real. Rode os testes com `sh tests/setup.test.sh`. Para abrir os agentes com o ai-memory, veja [Ferramentas e memória](docs/agent-tools.md).
 
 ## Créditos
 
-As skills `zion-*` foram escritas do zero, tendo como referência de ideias os projetos listados em `docs/skills.md`. O Impeccable é instalado do repositório original, sob a licença dele (Apache 2.0).
+As skills `zion-*` foram escritas do zero, tendo como referência de ideias os projetos listados em `docs/skills.md`.
 
 ## Licença
 

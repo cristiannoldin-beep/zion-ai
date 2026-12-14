@@ -26,7 +26,7 @@ Responda em português. Mantenha código e identificadores em inglês.
 
 Stacks: `zion-stack-nestjs`, `-go`, `-node`, `-react`, `-nextjs`, `-nuxt`, `-sveltekit`, `-react-native`, `-python`, `-rust`, `-csharp`, `-tauri`.
 
-No Pi, os subagentes rodam pela ferramenta `subagent` da extensão `zion-subagents`; no Claude Code, pelos subagentes nativos instalados com `--claude`. Sem delegação disponível, o Supervisor informa o bloqueio; não executa alterações no lugar dos papéis.
+No Claude Code e no Codex, use os subagentes nativos instalados com `claude-full` ou `codex-full`. Sem delegação disponível, o Supervisor informa o bloqueio e mantém a execução com o papel responsável.
 
 ## Fluxo padrão por tarefa
 
@@ -69,7 +69,7 @@ Siga `docs/models.md`. O nível topo (Astra, Fable, Carbon) nunca é usado sem p
 
 ## Instalação
 
-`sh setup.sh --install [alvos]` instala por alvo (`full`, `claude`, `codex`, `agy`, `opencode`, `copilot`, `claude-full`; sem alvos, abre um menu). O `full` apaga as instalações antigas (ai-docs, Forge) e instala skills, agentes, a extensão `zion-subagents`, o Impeccable e o rtk no Pi; os demais alvos só linkam skills (`claude-full` inclui agentes, `CLAUDE.md` e rtk); `--claude` equivale a `full claude-full`. O OpenCode não é mais apagado. Execute a instalação real somente com autorização explícita do usuário e depois de mostrar o resultado de `sh setup.sh --list`.
+`sh setup.sh --install [alvos]` instala por alvo. `all` instala skills nos runtimes Pi, Claude Code, Codex, Antigravity, OpenCode e Copilot; `--claude` e `--codex` configuram os runtimes completos e seus perfis nativos. `--pi` instala skills compatíveis com Pi. `full` continua configurando Claude Code e Codex completos e remove o legado ai-docs e Forge. Sem alvo, `--install` mostra o uso e encerra sem instalar. Execute a instalação real somente com autorização explícita do usuário e depois de mostrar o resultado de `sh setup.sh --list`.
 
 ## Continuidade de contexto
 

@@ -4,21 +4,9 @@ set -eu
 
 repository_dir=$(cd "$(dirname "$0")" && pwd -P)
 skills_manifest="$repository_dir/skills.txt"
-pi_dir=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
 claude_dir="$HOME/.claude"
-zion_share="$HOME/.local/share/zion"
-impeccable_repository=https://github.com/pbakaus/impeccable.git
-impeccable_commit=160d91b474822861cdc0613f3d5d65738c2d97ac
-subagents_repository=https://github.com/ze-fernando/zion-subagents.git
-subagents_commit=19cedd24801e0b4bc40590db428f16d227e555fd
-if [ "${ZION_SETUP_TEST:-}" = 1 ]; then
-  impeccable_repository=${ZION_IMPECCABLE_REPOSITORY:-$impeccable_repository}
-  impeccable_commit=${ZION_IMPECCABLE_COMMIT:-$impeccable_commit}
-  subagents_repository=${ZION_SUBAGENTS_REPOSITORY:-$subagents_repository}
-  subagents_commit=${ZION_SUBAGENTS_COMMIT:-$subagents_commit}
-fi
-impeccable_dir="$zion_share/impeccable"
-subagents_dir="$zion_share/zion-subagents"
+codex_dir="$HOME/.codex"
+pi_agent_dir=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
 tab=$(printf '\t')
 
 mode=
@@ -30,16 +18,19 @@ print_usage() {
     '     sh setup.sh --install [alvos...] [--yes]' \
     '     sh setup.sh --backup [--yes]' \
     '' \
-    'Alvos (sem alvos, um menu é exibido):' \
-    '  full         Pi completo: skills, AGENTS.md, extensão, agentes e rtk' \
+    'Alvos (sem alvo em --install, este uso é exibido):' \
+    '  all          todos os alvos suportados' \
+    '  full         Claude Code e Codex completos, com limpeza do legado' \
+    '  pi           skills, instruções e perfis para a extensão em ~/.pi/agent' \
     '  claude       skills em ~/.claude/skills' \
     '  codex        skills em ~/.agents/skills' \
     '  agy          skills em ~/.gemini/antigravity/skills' \
     '  opencode     skills em ~/.config/opencode/skills' \
     '  copilot      skills em ~/.copilot/skills' \
-    '  claude-full  claude + agentes, CLAUDE.md e rtk' \
+    '  claude-full  claude + agentes e CLAUDE.md' \
+    '  codex-full   codex + agentes e AGENTS.md' \
     '' \
-    'Opções: --claude (= full claude-full), --force (= --install --yes), --yes, --help'
+    'Opções: --claude (= claude-full), --codex (= codex-full), --pi (= pi), --force (= --install --yes), --yes, --help'
 }
 
 has_target() {
@@ -55,32 +46,38 @@ add_target() {
 
 is_known_target() {
   case "$1" in
-    full|claude|codex|agy|opencode|copilot|claude-full) return 0 ;;
+    all|full|pi|claude|codex|agy|opencode|copilot|claude-full|codex-full) return 0 ;;
     *) return 1 ;;
   esac
 }
 
 select_targets() {
   printf '%s\n' 'Alvos de instalação:' \
-    '  1) full' \
-    '  2) claude' \
-    '  3) codex' \
-    '  4) agy' \
-    '  5) opencode' \
-    '  6) copilot' \
-    '  7) claude-full'
+    '  1) all' \
+    '  2) pi' \
+    '  3) full' \
+    '  4) claude' \
+    '  5) codex' \
+    '  6) agy' \
+    '  7) opencode' \
+    '  8) copilot' \
+    '  9) claude-full' \
+    '  10) codex-full'
   printf 'Escolha os números separados por espaço: '
   read -r choice || choice=
   set -f
   for number in $choice; do
     case "$number" in
-      1) add_target full ;;
-      2) add_target claude ;;
-      3) add_target codex ;;
-      4) add_target agy ;;
-      5) add_target opencode ;;
-      6) add_target copilot ;;
-      7) add_target claude-full ;;
+      1) add_target all ;;
+      2) add_target pi ;;
+      3) add_target full ;;
+      4) add_target claude ;;
+      5) add_target codex ;;
+      6) add_target agy ;;
+      7) add_target opencode ;;
+      8) add_target copilot ;;
+      9) add_target claude-full ;;
+      10) add_target codex-full ;;
       *) set +f; printf 'Opção inválida: %s\n' "$number" >&2; targets=; return 1 ;;
     esac
   done
@@ -88,41 +85,29 @@ select_targets() {
   [ -n "$targets" ] || { printf '%s\n' 'Nenhum alvo selecionado.' >&2; return 1; }
 }
 
+complete_target() {
+  has_target full || has_target all || has_target "$1"
+}
+
+skill_targets() {
+  for target in $targets; do
+    case "$target" in
+      full) printf '%s\n' claude-full codex-full ;;
+      all) printf '%s\n' pi claude-full codex-full agy opencode copilot ;;
+      *) printf '%s\n' "$target" ;;
+    esac
+  done | awk '!seen[$0]++'
+}
+
 target_skills_dir() {
   case "$1" in
-    full) printf '%s\n' "$pi_dir/skills" ;;
+    pi) printf '%s\n' "$pi_agent_dir/skills" ;;
     claude|claude-full) printf '%s\n' "$claude_dir/skills" ;;
-    codex) printf '%s\n' "$HOME/.agents/skills" ;;
+    codex|codex-full) printf '%s\n' "$HOME/.agents/skills" ;;
     agy) printf '%s\n' "$HOME/.gemini/antigravity/skills" ;;
     opencode) printf '%s\n' "$HOME/.config/opencode/skills" ;;
     copilot) printf '%s\n' "$HOME/.copilot/skills" ;;
   esac
-}
-
-target_impeccable_subdir() {
-  case "$1" in
-    full) printf '%s\n' '.pi/skills/impeccable' ;;
-    claude|claude-full) printf '%s\n' '.claude/skills/impeccable' ;;
-    codex) printf '%s\n' '.agents/skills/impeccable' ;;
-    agy) printf '%s\n' '.agent/skills/impeccable' ;;
-    opencode) printf '%s\n' '.opencode/skills/impeccable' ;;
-    copilot) printf '%s\n' '.github/skills/impeccable' ;;
-  esac
-}
-
-resolve_impeccable() {
-  primary=$(target_impeccable_subdir "$1")
-  if [ -f "$impeccable_dir/$primary/SKILL.md" ] || [ ! -d "$impeccable_dir/.git" ]; then
-    printf '%s\n' "$impeccable_dir/$primary"
-    return 0
-  fi
-  for fallback in .agents/skills/impeccable .claude/skills/impeccable; do
-    if [ -f "$impeccable_dir/$fallback/SKILL.md" ]; then
-      printf '%s\n' "$impeccable_dir/$fallback"
-      return 0
-    fi
-  done
-  printf '%s\n' "$impeccable_dir/$primary"
 }
 
 removal_paths() {
@@ -149,34 +134,35 @@ points_to_legacy() {
   esac
 }
 
-points_to_ai_docs() {
+is_managed_instructions_link() {
   [ -L "$1" ] || return 1
-  points_to_legacy "$1" && return 0
-  case "$(readlink "$1")" in
-    "$repository_dir"|"$repository_dir"/*) return 0 ;;
-    *) return 1 ;;
-  esac
+  [ "$(readlink "$1")" = "$repository_dir/AGENTS.md" ] || points_to_legacy "$1"
 }
 
-points_to_zion_share() {
-  [ -L "$1" ] || return 1
-  case "$(readlink "$1")" in
-    "$zion_share"|"$zion_share"/*) return 0 ;;
-    *) return 1 ;;
-  esac
+list_instructions() {
+  if complete_target pi; then printf '%s\n' "$pi_agent_dir/AGENTS.md"; fi
+  if complete_target claude-full; then printf '%s\n' "$claude_dir/CLAUDE.md"; fi
+  if complete_target codex-full; then printf '%s\n' "$codex_dir/AGENTS.md"; fi
 }
 
 list_agent_removals() {
   [ -d "$1" ] || return 0
   for entry in "$1"/*; do
     [ -e "$entry" ] || [ -L "$entry" ] || continue
-    case "$(basename "$entry")" in zion-*) printf '%s\n' "$entry"; continue ;; esac
-    if points_to_ai_docs "$entry"; then printf '%s\n' "$entry"; fi
+    [ -L "$entry" ] || continue
+    case "$(readlink "$entry")" in
+      "$repository_dir/agents/$2"/*) printf '%s\n' "$entry"; continue ;;
+    esac
+    if points_to_legacy "$entry"; then printf '%s\n' "$entry"; fi
   done
 }
 
+list_pi_agent_removals() {
+  list_agent_removals "$pi_agent_dir/agents" pi-extension
+}
+
 list_skill_entries() {
-  for target in $targets; do
+  for target in $(skill_targets); do
     directory=$(target_skills_dir "$target")
     [ -d "$directory" ] || continue
     for entry in "$directory"/*; do
@@ -187,9 +173,14 @@ list_skill_entries() {
 }
 
 list_backups() {
-  list_skill_entries | while IFS= read -r entry; do
-    if [ ! -L "$entry" ]; then printf '%s\n' "$entry"; fi
-  done
+  {
+    list_skill_entries | while IFS= read -r entry; do
+      if [ ! -L "$entry" ]; then printf '%s\n' "$entry"; fi
+    done
+    list_links | while IFS="$tab" read -r entry source; do
+      if [ -e "$entry" ] && [ ! -L "$entry" ]; then printf '%s\n' "$entry"; fi
+    done
+  } | awk '!seen[$0]++'
 }
 
 list_removals() {
@@ -197,20 +188,17 @@ list_removals() {
     removal_paths | while IFS= read -r path; do
       if [ -e "$path" ] || [ -L "$path" ]; then printf '%s\n' "$path"; fi
     done
+    if points_to_legacy "$HOME/.gemini/GEMINI.md"; then printf '%s\n' "$HOME/.gemini/GEMINI.md"; fi
   fi
   list_skill_entries | while IFS= read -r entry; do
     if [ -L "$entry" ]; then printf '%s\n' "$entry"; fi
   done
-  if has_target full; then
-    list_agent_removals "$pi_dir/agents"
-    for path in "$HOME/.claude/CLAUDE.md" "$HOME/.codex/AGENTS.md" "$HOME/.gemini/GEMINI.md"; do
-      if points_to_legacy "$path"; then printf '%s\n' "$path"; fi
-    done
-    for path in "$pi_dir/AGENTS.md" "$pi_dir/extensions/zion-subagents"; do
-      if points_to_ai_docs "$path" || points_to_zion_share "$path"; then printf '%s\n' "$path"; fi
-    done
-  fi
-  if has_target claude-full; then list_agent_removals "$claude_dir/agents"; fi
+  list_instructions | while IFS= read -r path; do
+    if is_managed_instructions_link "$path"; then printf '%s\n' "$path"; fi
+  done
+  if complete_target claude-full; then list_agent_removals "$claude_dir/agents" claude; fi
+  if complete_target codex-full; then list_agent_removals "$codex_dir/agents" codex; fi
+  if complete_target pi; then list_pi_agent_removals; fi
 }
 
 emit_link() {
@@ -218,27 +206,28 @@ emit_link() {
 }
 
 list_links() {
-  for target in $targets; do
+  for target in $(skill_targets); do
     directory=$(target_skills_dir "$target")
     while IFS= read -r skill; do
       [ -n "$skill" ] || continue
       emit_link "$directory/$skill" "$repository_dir/skills/$skill"
     done < "$skills_manifest"
-    emit_link "$directory/impeccable" "$(resolve_impeccable "$target")"
-    case "$target" in
-      full)
-        emit_link "$pi_dir/AGENTS.md" "$repository_dir/AGENTS.md"
-        emit_link "$pi_dir/extensions/zion-subagents" "$subagents_dir"
-        for agent in "$repository_dir"/agents/pi/*.md; do
-          emit_link "$pi_dir/agents/$(basename "$agent")" "$agent"
-        done ;;
-      claude-full)
-        emit_link "$claude_dir/CLAUDE.md" "$repository_dir/AGENTS.md"
-        for agent in "$repository_dir"/agents/claude/*.md; do
-          emit_link "$claude_dir/agents/$(basename "$agent")" "$agent"
-        done ;;
-    esac
-  done | awk '!seen[$0]++'
+  done
+  if complete_target claude-full; then
+    for agent in "$repository_dir"/agents/claude/*.md; do
+      emit_link "$claude_dir/agents/$(basename "$agent")" "$agent"
+    done
+  fi
+  if complete_target codex-full; then
+    for agent in "$repository_dir"/agents/codex/*.toml; do
+      emit_link "$codex_dir/agents/$(basename "$agent")" "$agent"
+    done
+  fi
+  if complete_target pi; then
+    for agent in "$repository_dir"/agents/pi-extension/*.md; do
+      emit_link "$pi_agent_dir/agents/$(basename "$agent")" "$agent"
+    done
+  fi
 }
 
 check_skills() {
@@ -253,8 +242,9 @@ check_skills() {
 
 print_plan() {
   printf '%s\n' 'Setup zion-ai' "Checkout: $repository_dir" "Alvos: $targets"
-  if has_target full; then printf 'Pi: %s\n' "$pi_dir"; fi
-  if has_target claude || has_target claude-full; then printf 'Claude Code: %s\n' "$claude_dir"; fi
+  if complete_target pi; then printf 'Pi: %s\n' "$pi_agent_dir"; fi
+  if has_target claude || complete_target claude-full; then printf 'Claude Code: %s\n' "$claude_dir"; fi
+  if has_target codex || complete_target codex-full; then printf 'Codex: %s\n' "$codex_dir"; fi
   printf '\n%s\n' 'Será removido (links e legado ai-docs/Forge, sem backup):'
   removals=$(list_removals)
   if [ -n "$removals" ]; then printf '%s\n' "$removals" | sed 's/^/  - /'; else printf '%s\n' '  (nada)'; fi
@@ -262,18 +252,13 @@ print_plan() {
   backups=$(list_backups)
   if [ -n "$backups" ]; then printf '%s\n' "$backups" | sed 's/^/  - /'; else printf '%s\n' '  (nada)'; fi
   printf '\n%s\n' 'Preservado: programas e configurações dos agentes (inclusive OpenCode), skills ai-memory-*, herdr-board, itens com ponto e *.backup-*.' 'Arquivos reais no lugar de um link novo são movidos para <arquivo>.backup-<data>.'
-  printf '\n%s\n' 'Será clonado:'
-  printf '  %s@%s -> %s\n' "$impeccable_repository" "$impeccable_commit" "$impeccable_dir"
-  if has_target full; then printf '  %s@%s -> %s\n' "$subagents_repository" "$subagents_commit" "$subagents_dir"; fi
   printf '\n%s\n' 'Será linkado:'
-  list_links | while IFS="$tab" read -r link target; do printf '  %s -> %s\n' "$link" "$target"; done
-  if has_target full || has_target claude-full; then
-    printf '\n%s\n' 'rtk:'
-    if command -v rtk >/dev/null 2>&1; then
-      if has_target full; then printf '%s\n' '  rtk init -g --agent pi --auto-patch'; fi
-      if has_target claude-full; then printf '%s\n' '  rtk init -g --auto-patch'; fi
-    else
-      printf '%s\n' '  rtk não encontrado no PATH; instale-o e rode o setup de novo para configurá-lo.'
+  list_links | awk '!seen[$0]++' | while IFS="$tab" read -r link target; do printf '  %s -> %s\n' "$link" "$target"; done
+  if complete_target pi || complete_target claude-full || complete_target codex-full; then
+    printf '\n%s\n' 'Instruções locais que receberão o bloco do Zion:'
+    list_instructions | sed 's/^/  /'
+    if complete_target codex-full && [ -s "$codex_dir/AGENTS.override.md" ]; then
+      printf '%s\n' 'Aviso: o Codex dá prioridade a ~/.codex/AGENTS.override.md.'
     fi
   fi
 }
@@ -315,6 +300,17 @@ validate_home() {
   return 1
 }
 
+validate_pi_agent_dir() {
+  case "$pi_agent_dir" in
+    /*) ;;
+    *) printf 'PI_CODING_AGENT_DIR inválido (precisa ser absoluto): %s\n' "$pi_agent_dir" >&2; return 1 ;;
+  esac
+  case "/$pi_agent_dir/" in
+    */../*) printf 'PI_CODING_AGENT_DIR inválido (componente ..): %s\n' "$pi_agent_dir" >&2; return 1 ;;
+  esac
+  validate_destination "$pi_agent_dir/agents/profile.md"
+}
+
 validate_destination() {
   probe=$(dirname "$1")
   while [ ! -d "$probe" ]; do
@@ -335,11 +331,12 @@ validate_destination() {
 }
 
 validate_destinations() {
-  validate_destination "$impeccable_dir" || return 1
-  if has_target full; then validate_destination "$subagents_dir" || return 1; fi
-  links=$(list_links)
-  printf '%s\n' "$links" | while IFS="$tab" read -r link target; do
-    [ -z "$link" ] || validate_destination "$link" || exit 1
+  if complete_target pi; then validate_pi_agent_dir || return 1; fi
+  list_links | while IFS="$tab" read -r link target; do
+    validate_destination "$link" || exit 1
+  done || return 1
+  list_instructions | while IFS= read -r path; do
+    validate_instructions "$path" || exit 1
   done
 }
 
@@ -355,39 +352,25 @@ remove_entry() {
   printf '  apagado: %s\n' "$1"
 }
 
-backup_entry() {
+backup_entry() (
   validate_entry "$1" || return 1
-  backup_path="$1.backup-$(date +%Y%m%d%H%M%S)"
-  while [ -e "$backup_path" ] || [ -L "$backup_path" ]; do backup_path="$backup_path-$$"; done
+  backup_base="$1.backup-$(date +%Y%m%d%H%M%S)"
+  backup_path=$backup_base
+  suffix=1
+  while [ -e "$backup_path" ] || [ -L "$backup_path" ]; do
+    backup_path="$backup_base-$suffix"
+    suffix=$((suffix + 1))
+  done
   mv "$1" "$backup_path"
   printf '  movido para backup: %s -> %s\n' "$1" "$backup_path"
-}
-
-fetch_pinned() {
-  repository=$1
-  commit=$2
-  destination=$3
-  if [ ! -d "$destination/.git" ]; then
-    rm -rf "$destination"
-    mkdir -p "$destination"
-    git -C "$destination" init --quiet
-    git -C "$destination" remote add origin "$repository"
-  else
-    git -C "$destination" remote set-url origin "$repository"
-  fi
-  git -C "$destination" fetch --quiet --depth 1 origin "$commit"
-  git -C "$destination" checkout --quiet --detach FETCH_HEAD
-  printf '  fixado: %s@%s\n' "$destination" "$commit"
-}
+)
 
 link_entry() {
   mkdir -p "$(dirname "$1")"
   if [ -L "$1" ]; then
     rm -f "$1"
   elif [ -e "$1" ]; then
-    backup_path="$1.backup-$(date +%Y%m%d%H%M%S)"
-    mv "$1" "$backup_path"
-    printf '  preservado: %s -> %s\n' "$1" "$backup_path"
+    backup_entry "$1"
   fi
   ln -s "$2" "$1"
   printf '  linkado: %s -> %s\n' "$1" "$2"
@@ -404,37 +387,83 @@ confirm() {
   return 1
 }
 
-report_impeccable_fallbacks() {
-  for target in $targets; do
-    used=$(resolve_impeccable "$target")
-    expected="$impeccable_dir/$(target_impeccable_subdir "$target")"
-    if [ "$used" != "$expected" ]; then
-      printf '  impeccable de %s: usando %s (ausente: %s)\n' "$target" "$used" "$expected"
-    fi
-  done
-}
-
-configure_rtk() {
-  has_target full || has_target claude-full || return 0
-  if ! command -v rtk >/dev/null 2>&1; then return 0; fi
-  printf '\n%s\n' 'Configurando rtk:'
-  if has_target full; then
-    rtk init -g --agent pi --auto-patch || printf '%s\n' 'Aviso: falha ao configurar rtk para o Pi.' >&2
-  fi
-  if has_target claude-full; then
-    rtk init -g --auto-patch || printf '%s\n' 'Aviso: falha ao configurar rtk para o Claude Code.' >&2
-  fi
-}
-
-verify_impeccable() {
-  for target in $targets; do
-    used=$(resolve_impeccable "$target")
-    [ -f "$used/SKILL.md" ] || {
-      printf 'impeccable sem SKILL.md para %s em %s; nada foi alterado.\n' "$target" "$used" >&2
-      return 1
+render_instructions() {
+  awk '
+    BEGIN {
+      begin = "<!-- zion-ai:start -->"
+      end = "<!-- zion-ai:end -->"
     }
-  done
+    FILENAME == ARGV[1] { rules[++count] = $0; next }
+    $0 == begin {
+      if (found) { invalid = 1; exit }
+      found = 1
+      inside = 1
+      print_block()
+      next
+    }
+    $0 == end {
+      if (!inside) { invalid = 1; exit }
+      inside = 0
+      next
+    }
+    !inside { print }
+    END {
+      if (inside || invalid) exit 1
+      if (!found) {
+        if (FNR) print ""
+        print_block()
+      }
+    }
+    function print_block(   i) {
+      print begin
+      for (i = 1; i <= count; i++) print rules[i]
+      print end
+    }
+  ' "$repository_dir/AGENTS.md" "$1"
 }
+
+validate_instructions() {
+  validate_destination "$1" || return 1
+  case "$real_probe" in
+    "$repository_dir"|"$repository_dir"/*)
+      printf 'Instruções recusadas dentro do checkout: %s\n' "$1" >&2
+      return 1 ;;
+  esac
+  if [ ! -w "$real_probe" ]; then
+    printf 'Instruções recusadas, sem permissão de escrita no diretório: %s\n' "$real_probe" >&2
+    return 1
+  fi
+  if is_managed_instructions_link "$1"; then return 0; fi
+  if [ -L "$1" ] || { [ -e "$1" ] && [ ! -f "$1" ]; }; then
+    printf 'Instruções recusadas, use um arquivo regular: %s\n' "$1" >&2
+    return 1
+  fi
+  if [ -f "$1" ] && [ ! -w "$1" ]; then
+    printf 'Instruções recusadas, sem permissão de escrita no arquivo: %s\n' "$1" >&2
+    return 1
+  fi
+  if [ -f "$1" ] && ! render_instructions "$1" >/dev/null; then
+    printf 'Instruções recusadas, bloco Zion inválido: %s\n' "$1" >&2
+    return 1
+  fi
+}
+
+write_instructions() (
+  path=$1
+  validate_instructions "$path" || return 1
+  mkdir -p "$(dirname "$path")"
+  temporary=$(mktemp "$path.zion.XXXXXX")
+  trap 'rm -f "$temporary"' EXIT
+  previous=/dev/null
+  if [ -f "$path" ]; then
+    previous=$path
+    cp -p "$path" "$temporary"
+  fi
+  render_instructions "$previous" > "$temporary"
+  if cmp -s "$previous" "$temporary"; then return 0; fi
+  mv -f "$temporary" "$path"
+  printf '  instruções atualizadas: %s\n' "$path"
+)
 
 install() {
   validate_home || return 1
@@ -446,11 +475,6 @@ install() {
   validate_entries "$removals" || return 1
   validate_entries "$backups" || return 1
   confirm 'Aplicar a instalação (remover os itens e mover os reais para backup)?' || return 1
-  printf '\n%s\n' 'Baixando:'
-  fetch_pinned "$impeccable_repository" "$impeccable_commit" "$impeccable_dir"
-  if has_target full; then fetch_pinned "$subagents_repository" "$subagents_commit" "$subagents_dir"; fi
-  verify_impeccable || return 1
-  report_impeccable_fallbacks
   printf '\n%s\n' 'Limpando:'
   printf '%s\n' "$removals" | while IFS= read -r path; do
     [ -z "$path" ] || remove_entry "$path"
@@ -459,8 +483,8 @@ install() {
     [ -z "$path" ] || backup_entry "$path"
   done
   printf '\n%s\n' 'Linkando:'
-  list_links | while IFS="$tab" read -r link target; do link_entry "$link" "$target"; done
-  configure_rtk
+  list_links | awk '!seen[$0]++' | while IFS="$tab" read -r link target; do link_entry "$link" "$target"; done
+  list_instructions | while IFS= read -r path; do write_instructions "$path"; done
   printf '\n%s\n' 'Instalação concluída. Reinicie os agentes configurados para recarregar.'
 }
 
@@ -474,18 +498,26 @@ main() {
         [ -z "$mode" ] || { print_usage >&2; return 2; }
         mode=--install
         assume_yes=yes ;;
-      --claude) add_target full; add_target claude-full ;;
+      --claude) add_target claude-full ;;
+      --codex) add_target codex-full ;;
+      --pi) add_target pi ;;
       --yes) assume_yes=yes ;;
       --help|-h) print_usage; return 0 ;;
       -*) print_usage >&2; return 2 ;;
       *)
         is_known_target "$option" || { print_usage >&2; return 2; }
-        add_target "$option" ;;
+        case "$option" in
+          all) add_target all ;;
+          *) add_target "$option" ;;
+        esac ;;
     esac
   done
   case "$mode" in
     --list|--install)
-      [ -n "$targets" ] || select_targets || return 1
+      if [ -z "$targets" ]; then
+        if [ "$mode" = --install ]; then print_usage; return 0; fi
+        select_targets || return 1
+      fi
       if [ "$mode" = --list ]; then validate_home || return 1; check_skills; print_plan; else install; fi ;;
     --backup)
       [ -z "$targets" ] || { print_usage >&2; return 2; }

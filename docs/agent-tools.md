@@ -1,14 +1,18 @@
 # Ferramentas e memória dos agentes
 
-O zion-ai instala por alvos (`full`, `claude`, `codex`, `agy`, `opencode`, `copilot`, `claude-full`). O `full` configura o Pi com skills, agentes e extensão; os demais alvos recebem só skills, e o `claude-full` acrescenta agentes e `CLAUDE.md`. Sem alvos, `setup.sh` abre um menu.
+O alvo `full` configura Claude Code e Codex. Use `claude-full` ou `codex-full` para instalar um runtime completo com skills, subagentes nativos, instruções globais e rtk. Os demais alvos instalam skills. Sem alvos, `setup.sh` abre um menu.
 
-## Subagentes no Pi
+## Subagentes
 
-A extensão [`zion-subagents`](https://github.com/ze-fernando/zion-subagents) (MIT) registra a ferramenta `subagent`. Os papéis ficam em `~/.pi/agent/agents/zion-*.md`, com ferramentas restritas no frontmatter: Reviewer, SecOps, Perf, Designer e Scout não têm `edit` nem `write`. O Supervisor passa `model` e `thinking` aprovados no plano a cada chamada. `/zion-agents` lista os agentes disponíveis.
+O Claude Code lê os agentes em `~/.claude/agents/zion-*.md`. Os papéis de leitura usam apenas as ferramentas listadas no frontmatter.
+
+O Codex lê os agentes em `~/.codex/agents/zion-*.toml`. Os papéis de leitura recebem instruções para trabalhar sem editar e herdam as permissões da sessão principal. [Subagentes no Codex](https://learn.chatgpt.com/docs/agent-configuration/subagents)
+
+Se houver um `~/.codex/AGENTS.override.md` com conteúdo, o Codex usará esse arquivo como instrução global. O setup preserva o override e instala o bloco do Zion em `~/.codex/AGENTS.md`. [Ordem de leitura do AGENTS.md no Codex](https://learn.chatgpt.com/docs/agent-configuration/agents-md)
 
 ## rtk
 
-O setup executa `rtk init -g --agent pi --auto-patch` no `full` e `rtk init -g --auto-patch` no `claude-full`. Use `rtk` nos comandos suportados para reduzir a saída enviada ao modelo. `rtk gain` mostra a economia acumulada.
+O setup usa `rtk init -g --auto-patch --no-trust-filters` para Claude Code e `rtk init -g --codex --no-trust-filters` para Codex quando o rtk está instalado. O RTK trabalha nos arquivos locais dos runtimes. Use `rtk` nos comandos suportados para reduzir a saída enviada ao modelo. `rtk gain` mostra a economia acumulada.
 
 ## Impeccable
 
@@ -16,7 +20,14 @@ Instalado do repositório oficial [`pbakaus/impeccable`](https://github.com/pbak
 
 ## ai-memory
 
-O ai-memory tem instalador próprio (`ai-memory setup --yes`); o setup do zion-ai não o executa nem remove suas skills (`ai-memory-*`). Confira a captura com `ai-memory doctor`.
+O ai-memory tem instalador próprio (`ai-memory setup --yes`). O setup do zion-ai preserva as skills `ai-memory-*`. Confira a captura com `ai-memory doctor`.
+
+Abra uma sessão gerenciada pelo ai-memory sem o sandbox externo. As permissões nativas do Claude Code e do Codex continuam valendo.
+
+```sh
+ai-memory run claude --no-jail
+ai-memory run codex --no-jail
+```
 
 ## Ferramentas locais
 
