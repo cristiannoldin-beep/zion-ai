@@ -4,8 +4,8 @@ set -eu
 
 repository_dir=$(cd "$(dirname "$0")" && pwd -P)
 skills_manifest="$repository_dir/skills.txt"
-claude_dir="$HOME/.claude"
-codex_dir="$HOME/.codex"
+claude_dirs=
+codex_dirs=
 pi_agent_dir=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
 tab=$(printf '\t')
 newline=$(printf '\n_')
@@ -38,6 +38,11 @@ print_usage() {
     '  copilot      skills em ~/.copilot/skills' \
     '  claude-full  claude + agentes e CLAUDE.md' \
     '  codex-full   codex + agentes e AGENTS.md' \
+    '' \
+    'Homes personalizadas (podem ser repetidas; com caminho, só as homes informadas são usadas):' \
+    '  --claude=<pasta>  claude-full na pasta informada (sem caminho: $CLAUDE_CONFIG_DIR ou ~/.claude)' \
+    '  --codex=<pasta>   codex-full na pasta informada (sem caminho: $CODEX_HOME ou ~/.codex)' \
+    '  ex.: sh setup.sh --install --claude=~/.claude-a --codex=~/.codex-a --codex=~/.codex-b' \
     '' \
     'Opções: --claude (= claude-full), --codex (= codex-full), --pi (= pi), --force (= --install --yes), --yes, --help'
 }
@@ -162,6 +167,68 @@ physical_dir() {
   (cd "$1" 2>/dev/null && pwd -P) || printf '%s\n' "$1"
 }
 
+normalize_agent_home() {
+  agent_home=$2
+  case "$agent_home" in
+    *"$tab"*|*"$newline"*) printf '%s inválido (tab ou quebra de linha): %s\n' "$1" "$2" >&2; return 1 ;;
+  esac
+  case "$agent_home" in
+    "~"|"~/"*) agent_home="$HOME${agent_home#"~"}" ;;
+  esac
+  while [ "$agent_home" != "${agent_home%/}" ]; do agent_home=${agent_home%/}; done
+  case "$agent_home" in
+    /*) ;;
+    *) printf '%s inválido (use um caminho absoluto ou iniciado por ~/): %s\n' "$1" "$2" >&2; return 1 ;;
+  esac
+  case "$agent_home/" in
+    */../*) printf '%s inválido (componente ..): %s\n' "$1" "$2" >&2; return 1 ;;
+  esac
+  if [ "$(physical_dir "$agent_home")" = "$(physical_dir "$HOME")" ]; then
+    printf '%s inválido (é a própria pasta pessoal): %s\n' "$1" "$2" >&2
+    return 1
+  fi
+  printf '%s\n' "$agent_home"
+}
+
+unique_by_real_path() {
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    printf '%s\t%s\n' "$(physical_dir "$(dirname "$path")")/$(basename "$path")" "$path"
+  done | awk -F"$tab" '!seen[$1]++ { print $2 }'
+}
+
+unique_dirs() {
+  while IFS= read -r directory; do
+    printf '%s\t%s\n' "$(physical_dir "$directory")" "$directory"
+  done | awk -F"$tab" '!seen[$1]++ { print $2 }'
+}
+
+claude_active() {
+  has_target claude || complete_target claude-full
+}
+
+codex_active() {
+  has_target codex || complete_target codex-full
+}
+
+resolve_agent_homes() {
+  if claude_active && [ -z "$claude_dirs" ]; then
+    claude_dirs=$(normalize_agent_home CLAUDE_CONFIG_DIR "${CLAUDE_CONFIG_DIR:-$HOME/.claude}") || return 1
+  fi
+  if codex_active && [ -z "$codex_dirs" ]; then
+    codex_dirs=$(normalize_agent_home CODEX_HOME "${CODEX_HOME:-$HOME/.codex}") || return 1
+  fi
+  claude_dirs=$(printf '%s\n' "$claude_dirs" | unique_dirs)
+  codex_dirs=$(printf '%s\n' "$codex_dirs" | unique_dirs)
+}
+
+refuse_sudo() {
+  if [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" = 0 ]; then
+    printf '%s\n' 'Rode o setup sem sudo: ele instala na pasta pessoal do usuário atual, que com sudo seria a do root. Nada foi alterado.' >&2
+    return 1
+  fi
+}
+
 complete_target() {
   has_target full || has_target all || has_target "$1"
 }
@@ -176,15 +243,19 @@ skill_targets() {
   done | awk '!seen[$0]++'
 }
 
-target_skills_dir() {
+target_skills_dirs() {
   case "$1" in
     pi) printf '%s\n' "$pi_agent_dir/skills" ;;
-    claude|claude-full) printf '%s\n' "$claude_dir/skills" ;;
+    claude|claude-full) printf '%s\n' "$claude_dirs" | sed 's|$|/skills|' ;;
     codex|codex-full) printf '%s\n' "$HOME/.agents/skills" ;;
     agy) printf '%s\n' "$HOME/.gemini/antigravity/skills" ;;
     opencode) printf '%s\n' "$HOME/.config/opencode/skills" ;;
     copilot) printf '%s\n' "$HOME/.copilot/skills" ;;
   esac
+}
+
+skill_dirs() {
+  for target in $(skill_targets); do target_skills_dirs "$target"; done | unique_dirs
 }
 
 removal_paths() {
@@ -219,8 +290,8 @@ is_managed_instructions_link() {
 list_instructions() {
   includes_agents || return 0
   if complete_target pi; then printf '%s\n' "$pi_agent_dir/AGENTS.md"; fi
-  if complete_target claude-full; then printf '%s\n' "$claude_dir/CLAUDE.md"; fi
-  if complete_target codex-full; then printf '%s\n' "$codex_dir/AGENTS.md"; fi
+  if complete_target claude-full; then printf '%s\n' "$claude_dirs" | sed 's|$|/CLAUDE.md|'; fi
+  if complete_target codex-full; then printf '%s\n' "$codex_dirs" | sed 's|$|/AGENTS.md|'; fi
 }
 
 list_agent_removals() {
@@ -243,13 +314,8 @@ list_pi_agent_removals() {
 
 list_skill_entries() {
   includes_skills || return 0
-  seen_dirs=
-  for target in $(skill_targets); do
-    directory=$(target_skills_dir "$target")
+  skill_dirs | while IFS= read -r directory; do
     [ -d "$directory" ] || continue
-    physical=$(physical_dir "$directory")
-    case "$seen_dirs" in *"$newline$physical$newline"*) continue ;; esac
-    seen_dirs="$seen_dirs$newline$physical$newline"
     for entry in "$directory"/*; do
       [ -e "$entry" ] || [ -L "$entry" ] || continue
       is_preserved_skill "$(basename "$entry")" || printf '%s\n' "$entry"
@@ -265,7 +331,7 @@ list_backups() {
     list_links | while IFS="$tab" read -r entry source; do
       if [ -e "$entry" ] && [ ! -L "$entry" ]; then printf '%s\n' "$entry"; fi
     done
-  } | awk '!seen[$0]++'
+  } | unique_by_real_path
 }
 
 list_removals() {
@@ -281,8 +347,12 @@ list_removals() {
   list_instructions | while IFS= read -r path; do
     if is_managed_instructions_link "$path"; then printf '%s\n' "$path"; fi
   done
-  if complete_target claude-full; then list_agent_removals "$claude_dir/agents" claude; fi
-  if complete_target codex-full; then list_agent_removals "$codex_dir/agents" codex; fi
+  if complete_target claude-full; then
+    printf '%s\n' "$claude_dirs" | while IFS= read -r directory; do list_agent_removals "$directory/agents" claude; done
+  fi
+  if complete_target codex-full; then
+    printf '%s\n' "$codex_dirs" | while IFS= read -r directory; do list_agent_removals "$directory/agents" codex; done
+  fi
   if complete_target pi; then list_pi_agent_removals; fi
 }
 
@@ -292,12 +362,7 @@ emit_link() {
 
 list_links() {
   if includes_skills; then
-    seen_dirs=
-    for target in $(skill_targets); do
-      directory=$(target_skills_dir "$target")
-      physical=$(physical_dir "$directory")
-      case "$seen_dirs" in *"$newline$physical$newline"*) continue ;; esac
-      seen_dirs="$seen_dirs$newline$physical$newline"
+    skill_dirs | while IFS= read -r directory; do
       while IFS= read -r skill; do
         [ -n "$skill" ] || continue
         emit_link "$directory/$skill" "$repository_dir/skills/$skill"
@@ -306,13 +371,17 @@ list_links() {
   fi
   includes_agents || return 0
   if complete_target claude-full; then
-    for agent in "$repository_dir"/agents/claude/*.md; do
-      emit_link "$claude_dir/agents/$(basename "$agent")" "$agent"
+    printf '%s\n' "$claude_dirs" | while IFS= read -r directory; do
+      for agent in "$repository_dir"/agents/claude/*.md; do
+        emit_link "$directory/agents/$(basename "$agent")" "$agent"
+      done
     done
   fi
   if complete_target codex-full; then
-    for agent in "$repository_dir"/agents/codex/*.toml; do
-      emit_link "$codex_dir/agents/$(basename "$agent")" "$agent"
+    printf '%s\n' "$codex_dirs" | while IFS= read -r directory; do
+      for agent in "$repository_dir"/agents/codex/*.toml; do
+        emit_link "$directory/agents/$(basename "$agent")" "$agent"
+      done
     done
   fi
   if complete_target pi; then
@@ -339,8 +408,8 @@ print_plan() {
     agents) printf '%s\n' 'Conteúdo: só agentes e instruções' ;;
   esac
   if pi_active; then printf 'Pi: %s\n' "$pi_agent_dir"; fi
-  if has_target claude || complete_target claude-full; then printf 'Claude Code: %s\n' "$claude_dir"; fi
-  if has_target codex || complete_target codex-full; then printf 'Codex: %s\n' "$codex_dir"; fi
+  if claude_active; then printf '%s\n' "$claude_dirs" | sed 's/^/Claude Code: /'; fi
+  if codex_active; then printf '%s\n' "$codex_dirs" | sed 's/^/Codex: /'; fi
   printf '\n%s\n' 'Será removido (links e legado ai-docs/Forge, sem backup):'
   removals=$(list_removals)
   if [ -n "$removals" ]; then printf '%s\n' "$removals" | sed 's/^/  - /'; else printf '%s\n' '  (nada)'; fi
@@ -353,8 +422,12 @@ print_plan() {
   if includes_agents && { complete_target pi || complete_target claude-full || complete_target codex-full; }; then
     printf '\n%s\n' 'Instruções locais que receberão o bloco do Zion:'
     list_instructions | sed 's/^/  /'
-    if complete_target codex-full && [ -s "$codex_dir/AGENTS.override.md" ]; then
-      printf '%s\n' 'Aviso: o Codex dá prioridade a ~/.codex/AGENTS.override.md.'
+    if complete_target codex-full; then
+      printf '%s\n' "$codex_dirs" | while IFS= read -r directory; do
+        if [ -s "$directory/AGENTS.override.md" ]; then
+          printf 'Aviso: o Codex dá prioridade a %s.\n' "$directory/AGENTS.override.md"
+        fi
+      done
     fi
   fi
 }
@@ -649,7 +722,6 @@ write_instructions() (
 )
 
 install() {
-  validate_home || return 1
   check_skills
   validate_destinations || return 1
   print_plan
@@ -687,6 +759,14 @@ main() {
       --agents) want_agents=yes ;;
       --claude) add_target claude-full ;;
       --codex) add_target codex-full ;;
+      --claude=*)
+        add_target claude-full
+        directory=$(normalize_agent_home --claude "${option#*=}") || return 1
+        claude_dirs="${claude_dirs:+$claude_dirs$newline}$directory" ;;
+      --codex=*)
+        add_target codex-full
+        directory=$(normalize_agent_home --codex "${option#*=}") || return 1
+        codex_dirs="${codex_dirs:+$codex_dirs$newline}$directory" ;;
       --pi) add_target pi ;;
       --yes) assume_yes=yes ;;
       --help|-h) print_usage; return 0 ;;
@@ -699,6 +779,7 @@ main() {
         esac ;;
     esac
   done
+  [ -z "$mode" ] || refuse_sudo || return 1
   interactive=no
   if [ "$assume_yes" = no ] && [ -t 0 ]; then interactive=yes; fi
   case "$mode" in
@@ -712,7 +793,9 @@ main() {
       fi
       resolve_content
       filter_agent_targets || return 1
-      if [ "$mode" = --list ]; then validate_home || return 1; check_skills; print_plan; else install; fi ;;
+      validate_home || return 1
+      resolve_agent_homes || return 1
+      if [ "$mode" = --list ]; then check_skills; print_plan; else install; fi ;;
     --backup)
       [ -z "$targets" ] || { print_usage >&2; return 2; }
       [ "$want_skills$want_agents" = nono ] || { print_usage >&2; return 2; }

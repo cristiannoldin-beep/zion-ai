@@ -106,7 +106,7 @@ new_case() {
   home="$root/case-$case_number/home"
   mkdir -p "$home"
   HOME=$home
-  unset PI_CODING_AGENT_DIR
+  unset PI_CODING_AGENT_DIR CLAUDE_CONFIG_DIR CODEX_HOME SUDO_USER
   CALLS="$root/case-$case_number/calls"
   : > "$CALLS"
   PATH="$basic"
@@ -644,7 +644,7 @@ mkdir -p "$home/.codex"
 printf 'Prioridade local\n' > "$home/.codex/AGENTS.override.md"
 run --install codex-full --yes
 assert_status 0
-assert_contains 'o Codex dá prioridade a ~/.codex/AGENTS.override.md'
+assert_contains "o Codex dá prioridade a $home/.codex/AGENTS.override.md"
 assert_file_contains "$home/.codex/AGENTS.override.md" 'Prioridade local'
 assert_file_contains "$home/.codex/AGENTS.md" '# Zion AI'
 
@@ -1575,6 +1575,144 @@ assert_failure
 assert_contains 'recusad'
 assert_exists "$fake/setup.sh"
 assert_exists "$fake/skills/zion-coding-standards/SKILL.md"
+
+new_case 'varias homes de Claude e Codex'
+mkdir -p "$home/.claude-a" "$home/.codex-a"
+printf 'Minha regra pessoal\n' > "$home/.claude-a/CLAUDE.md"
+printf 'Minha regra pessoal\n' > "$home/.codex-a/AGENTS.md"
+run --install "--claude=$home/.claude-a" '--claude=~/.claude b/' '--codex=~/.codex-a' '--codex=~/.codex-b' --yes
+assert_status 0
+for directory in "$home/.claude-a" "$home/.claude b"; do
+  assert_skills_in "$directory/skills"
+  assert_link "$directory/agents/zion-coder.md" "$repo/agents/claude/zion-coder.md"
+  assert_file_contains "$directory/CLAUDE.md" '# Zion AI'
+done
+for directory in "$home/.codex-a" "$home/.codex-b"; do
+  assert_link "$directory/agents/zion-coder.toml" "$repo/agents/codex/zion-coder.toml"
+  assert_file_contains "$directory/AGENTS.md" '# Zion AI'
+  assert_absent "$directory/skills"
+done
+assert_file_contains "$home/.claude-a/CLAUDE.md" 'Minha regra pessoal'
+assert_file_contains "$home/.codex-a/AGENTS.md" 'Minha regra pessoal'
+assert_skills_in "$home/.agents/skills"
+assert_absent "$home/.claude"
+assert_absent "$home/.codex"
+run --install '--claude=~/.claude-a' '--claude=~/.claude b' '--codex=~/.codex-a' '--codex=~/.codex-b' --yes
+assert_status 0
+assert_skills_in "$home/.claude b/skills"
+assert_not_contains 'movido para backup:'
+assert_not_contains 'instruções atualizadas'
+
+new_case 'list com varias homes nao altera nada'
+mkdir -p "$home/.codex-b"
+printf 'x\n' > "$home/.codex-b/AGENTS.override.md"
+run --list '--claude=~/.claude-a' '--codex=~/.codex-a' '--codex=~/.codex-b'
+assert_status 0
+assert_contains "Claude Code: $home/.claude-a"
+assert_contains "Codex: $home/.codex-a"
+assert_contains "Codex: $home/.codex-b"
+assert_contains "dá prioridade a $home/.codex-b/AGENTS.override.md"
+assert_not_contains "dá prioridade a $home/.codex-a/AGENTS.override.md"
+count=$(printf '%s\n' "$output" | grep -c "^  $home/.agents/skills/zion-coding-standards ->" || true)
+if [ "$count" -eq 1 ]; then pass; else fail "link de skill do Codex repetido: $count"; fi
+assert_absent "$home/.claude-a"
+assert_absent "$home/.codex-a"
+assert_absent "$home/.agents"
+
+new_case 'home custom com --skills e --agents'
+run --install '--claude=~/.claude-a' --skills --yes
+assert_status 0
+assert_skills_in "$home/.claude-a/skills"
+assert_absent "$home/.claude-a/agents"
+assert_absent "$home/.claude-a/CLAUDE.md"
+run --install '--claude=~/.claude-b' --agents --yes
+assert_status 0
+assert_absent "$home/.claude-b/skills"
+assert_link "$home/.claude-b/agents/zion-coder.md" "$repo/agents/claude/zion-coder.md"
+
+new_case 'CLAUDE_CONFIG_DIR e CODEX_HOME valem sem caminho'
+CLAUDE_CONFIG_DIR="$home/.claude-env"; CODEX_HOME="$home/.codex-env"; export CLAUDE_CONFIG_DIR CODEX_HOME
+run --install --claude --codex --yes
+assert_status 0
+assert_skills_in "$home/.claude-env/skills"
+assert_file_contains "$home/.claude-env/CLAUDE.md" '# Zion AI'
+assert_file_contains "$home/.codex-env/AGENTS.md" '# Zion AI'
+assert_absent "$home/.claude"
+assert_absent "$home/.codex"
+
+new_case 'caminho explicito vence a variavel de ambiente'
+CLAUDE_CONFIG_DIR="$home/.claude-env"; CODEX_HOME="$home/.codex-env"; export CLAUDE_CONFIG_DIR CODEX_HOME
+run --install '--claude=~/.claude-a' '--codex=~/.codex-a' --yes
+assert_status 0
+assert_exists "$home/.claude-a/CLAUDE.md"
+assert_exists "$home/.codex-a/AGENTS.md"
+assert_absent "$home/.claude-env"
+assert_absent "$home/.codex-env"
+
+new_case 'variavel invalida so bloqueia o proprio runtime'
+CLAUDE_CONFIG_DIR=relativo; export CLAUDE_CONFIG_DIR
+run --install --claude --yes
+assert_failure
+assert_contains 'CLAUDE_CONFIG_DIR inválido'
+run --install --codex --yes
+assert_status 0
+assert_file_contains "$home/.codex/AGENTS.md" '# Zion AI'
+
+new_case 'homes custom invalidas'
+for value in '' relativo '~' '~/' '~/a/../b' / "$home/" "~/a$(printf '\t')b" "~/a
+~/b"; do
+  for flag in --claude --codex; do
+    run --install "$flag=$value" --yes
+    assert_failure
+    assert_contains "$flag inválido"
+  done
+done
+assert_absent "$home/.agents"
+run --install '--claude=~/.claude-a' "--claude=$root/outside/claude" --yes
+assert_failure
+assert_contains 'Destino fora da pasta pessoal recusado'
+assert_absent "$root/outside"
+assert_absent "$home/.claude-a"
+
+new_case 'homes que apontam para a mesma pasta real'
+mkdir -p "$home/.claude-a/agents" "$home/shared" "$home/.codex-a" "$home/.codex-b"
+ln -s "$home/.claude-a" "$home/.claude-b"
+ln -s "$home/shared" "$home/.codex-a/agents"
+ln -s "$home/shared" "$home/.codex-b/agents"
+printf 'pessoal\n' > "$home/.claude-a/agents/zion-coder.md"
+printf 'pessoal\n' > "$home/shared/zion-coder.toml"
+run --install '--claude=~/.claude-a' '--claude=~/.claude-b' '--codex=~/.codex-a' '--codex=~/.codex-b' --yes
+assert_status 0
+assert_link "$home/.claude-a/agents/zion-coder.md" "$repo/agents/claude/zion-coder.md"
+assert_link "$home/shared/zion-coder.toml" "$repo/agents/codex/zion-coder.toml"
+count=$(printf '%s\n' "$output" | grep -c 'movido para backup: ' || true)
+if [ "$count" -eq 2 ]; then pass; else fail "backups esperados 2, obtidos $count"; fi
+
+new_case 'sudo recusado'
+mkdir -p "$root/fake-root"
+rm -f "$root/fake-root/id"
+printf '#!/bin/sh\nprintf "0\\n"\n' > "$root/fake-root/id"
+chmod +x "$root/fake-root/id"
+PATH="$root/fake-root:$basic"
+SUDO_USER=alguem; export SUDO_USER
+for mode in --list --install --backup; do
+  run "$mode" --claude --yes
+  assert_status 1
+  assert_contains 'sem sudo'
+done
+assert_absent "$home/.claude"
+run --help
+assert_status 0
+unset SUDO_USER
+run --install --claude --yes
+assert_status 0
+PATH="$basic"
+SUDO_USER=alguem; export SUDO_USER
+if [ "$(id -u)" -ne 0 ]; then
+  run --list --claude
+  assert_status 0
+fi
+unset SUDO_USER
 
 printf '\n%s verificações, %s falhas\n' "$checks" "$failures"
 [ "$failures" -eq 0 ]

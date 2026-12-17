@@ -41,6 +41,14 @@ sh setup.sh --install --claude --skills  # só skills, sem agentes nem instruç�
 sh setup.sh --install --codex --agents   # só agentes e instruções, sem skills
 ```
 
+Para instalar em homes personalizadas, passe a pasta em `--claude=` e `--codex=`, quantas vezes precisar:
+
+```sh
+sh setup.sh --install --claude=~/.claude-a --codex=~/.codex-a --codex=~/.codex-b
+```
+
+Com caminho, só as homes informadas são usadas. Sem caminho, o Claude Code usa `$CLAUDE_CONFIG_DIR` ou `~/.claude`, e o Codex usa `$CODEX_HOME` ou `~/.codex`. As pastas precisam ficar dentro da pasta pessoal. As skills do Codex ficam em `~/.agents/skills`, compartilhadas por todas as homes dele. Rode o setup sem `sudo`; com `sudo` ele é recusado, porque instalaria na pasta do root.
+
 | Alvo | Instala |
 |---|---|
 | `all` | Conteúdo para Pi, Claude Code, Codex, Antigravity, OpenCode e Copilot |
