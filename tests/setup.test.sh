@@ -92,7 +92,7 @@ make_fake_repo() {
 make_path_dirs() {
   basic="$root/basic"
   mkdir -p "$basic"
-  for tool in sh git ls ln mv rm mkdir date readlink basename dirname sed awk cat grep sort uname env head tr id cp cmp chmod mktemp find expr; do
+  for tool in sh git ls ln mv rm mkdir date readlink basename dirname sed awk cat grep sort uname env head tr id cp cmp chmod mktemp find expr script; do
     found=$(command -v "$tool" 2>/dev/null || true)
     case "$found" in
       /*) ln -sf "$found" "$basic/$tool" ;;
@@ -122,6 +122,11 @@ without_tools() {
 run() {
   status=0
   output=$(sh "$repo/setup.sh" "$@" 2>&1 < "$stdin_file") || status=$?
+}
+
+run_tty() {
+  status=0
+  output=$(script -qec "sh '$repo/setup.sh' $*" /dev/null 2>&1 < "$stdin_file") || status=$?
 }
 
 feed() {
@@ -880,6 +885,696 @@ assert_status 0
 assert_contains '(nada)'
 assert_skills_in "$home/.claude/skills"
 
+
+seed_content_state() {
+  mkdir -p "$home/.claude/agents" "$home/.codex/agents" "$home/.pi/agent/agents"
+  mkdir -p "$home/.claude/skills/real-skill" "$home/.agents/skills" "$home/.pi/agent/skills" "$home/third"
+  printf 'meu claude\n' > "$home/.claude/CLAUDE.md"
+  printf 'meu codex\n' > "$home/.codex/AGENTS.md"
+  printf 'meu pi\n' > "$home/.pi/agent/AGENTS.md"
+  printf 'agente meu\n' > "$home/.claude/agents/mine.md"
+  printf 'agente codex\n' > "$home/.codex/agents/mine.toml"
+  printf 'agente pi\n' > "$home/.pi/agent/agents/mine.md"
+  ln -s "$repo/agents/claude/zion-coder.md" "$home/.claude/agents/zion-coder.md"
+  ln -s "$repo/agents/codex/zion-coder.toml" "$home/.codex/agents/zion-coder.toml"
+  ln -s "$repo/agents/pi-extension/zion-coder.md" "$home/.pi/agent/agents/zion-coder.md"
+  printf 'real\n' > "$home/.claude/agents/zion-scout.md"
+  mkdir -p "$home/.claude/skills/zion-coding-standards"
+  printf 'dono\n' > "$home/.claude/skills/zion-coding-standards/SKILL.md"
+  ln -s "$home/third" "$home/.agents/skills/third-link"
+  ln -s "$home/third" "$home/.pi/agent/skills/third-link"
+  ln -s "$home/third" "$home/.claude/skills/third-link"
+  mkdir -p "$home/.local/share/ai-docs" "$home/.local/share/ai-forge"
+  mkdir -p "$home/.gemini"
+  ln -s "$home/.local/share/ai-docs/GEMINI.md" "$home/.gemini/GEMINI.md"
+}
+
+snapshot_agents() {
+  for item in .claude/CLAUDE.md .codex/AGENTS.md .pi/agent/AGENTS.md .claude/agents/mine.md .codex/agents/mine.toml .pi/agent/agents/mine.md .claude/agents/zion-scout.md; do
+    if [ -e "$home/$item" ]; then cat "$home/$item"; fi
+  done
+  for item in .claude/agents .codex/agents .pi/agent/agents; do
+    ls -A "$home/$item" 2>/dev/null || true
+  done
+  for item in .claude/agents/zion-coder.md .codex/agents/zion-coder.toml .pi/agent/agents/zion-coder.md; do
+    readlink "$home/$item" 2>/dev/null || true
+  done
+}
+
+snapshot_skills() {
+  for item in .claude/skills .agents/skills .pi/agent/skills .gemini/antigravity/skills .config/opencode/skills .copilot/skills; do
+    if [ -d "$home/$item" ]; then
+      printf '%s\n' "$item"
+      ls -A "$home/$item"
+      for entry in "$home/$item"/* "$home/$item"/.[!.]*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        if [ -L "$entry" ]; then readlink "$entry"; elif [ -f "$entry" ]; then cat "$entry"; elif [ -f "$entry/SKILL.md" ]; then cat "$entry/SKILL.md"; fi
+      done
+    fi
+  done
+}
+
+assert_legacy_intact() {
+  assert_exists "$home/.local/share/ai-docs"
+  assert_exists "$home/.local/share/ai-forge"
+  assert_exists "$home/.gemini/GEMINI.md"
+}
+
+assert_agent_links_absent() {
+  assert_link "$home/.claude/agents/zion-coder.md" "$repo/agents/claude/zion-coder.md"
+  assert_absent "$home/.claude/agents/zion-reviewer.md"
+  assert_absent "$home/.codex/agents/zion-reviewer.toml"
+  assert_absent "$home/.pi/agent/agents/zion-reviewer.md"
+}
+
+for target in claude-full codex-full pi all full; do
+  new_case "skills so skills com $target"
+  seed_content_state
+  before=$(snapshot_agents)
+  run --install "$target" --skills --yes
+  assert_status 0
+  assert_not_contains 'CLAUDE.md'
+  assert_not_contains 'instruções'
+  assert_not_contains '/agents/'
+  after=$(snapshot_agents)
+  if [ "$before" = "$after" ]; then pass; else fail "agentes ou instruções alterados com $target"; fi
+  assert_agent_links_absent
+  assert_legacy_intact
+  case "$target" in
+    claude-full|all|full) assert_link "$home/.claude/skills/zion-coding-standards" "$repo/skills/zion-coding-standards" ;;
+  esac
+  case "$target" in
+    codex-full|all|full) assert_link "$home/.agents/skills/zion-coding-standards" "$repo/skills/zion-coding-standards" ;;
+  esac
+  case "$target" in
+    pi|all) assert_link "$home/.pi/agent/skills/zion-coding-standards" "$repo/skills/zion-coding-standards" ;;
+  esac
+done
+
+new_case 'skills preserva bytes dos arquivos de instrucoes'
+seed_content_state
+cp "$home/.claude/CLAUDE.md" "$root/claude.before"
+cp "$home/.codex/AGENTS.md" "$root/codex.before"
+cp "$home/.pi/agent/AGENTS.md" "$root/pi.before"
+run --install all --skills --yes
+assert_status 0
+if cmp -s "$root/claude.before" "$home/.claude/CLAUDE.md" && cmp -s "$root/codex.before" "$home/.codex/AGENTS.md" && cmp -s "$root/pi.before" "$home/.pi/agent/AGENTS.md"; then pass; else fail 'instruções alteradas byte a byte'; fi
+assert_file_lacks "$home/.claude/CLAUDE.md" 'zion-ai:start'
+
+new_case 'skills list nao mostra agentes nem instrucoes'
+run --list all --skills
+assert_status 0
+assert_contains 'Conteúdo: só skills'
+assert_contains "$home/.claude/skills/zion-coding-standards -> $repo/skills/zion-coding-standards"
+assert_not_contains "$home/.claude/agents"
+assert_not_contains 'CLAUDE.md'
+assert_not_contains 'Instruções locais'
+
+new_case 'skills com full preserva legado'
+seed_content_state
+run --list full --skills
+assert_not_contains "$home/.local/share/ai-docs"
+assert_not_contains "$home/.gemini/GEMINI.md"
+
+new_case 'skills ainda remove links e move reais de skills'
+seed_content_state
+run --install claude-full --skills --yes
+assert_status 0
+assert_link "$home/.claude/skills/zion-coding-standards" "$repo/skills/zion-coding-standards"
+assert_absent "$home/.claude/skills/third-link"
+assert_absent "$home/.claude/skills/real-skill"
+backups=$(ls "$home/.claude/skills" | grep -c 'backup-' || true)
+if [ "$backups" -ge 1 ]; then pass; else fail 'sem backup de skills'; fi
+
+for target in claude-full codex-full pi all full; do
+  new_case "agents so agentes com $target"
+  seed_content_state
+  before=$(snapshot_skills)
+  run --install "$target" --agents --yes
+  assert_status 0
+  assert_not_contains 'skills/zion'
+  after=$(snapshot_skills)
+  if [ "$before" = "$after" ]; then pass; else fail "skills alteradas com $target"; fi
+  assert_absent "$home/.gemini/antigravity"
+  assert_absent "$home/.config/opencode"
+  assert_absent "$home/.copilot"
+  assert_exists "$home/.claude/skills/real-skill"
+  assert_exists "$home/.claude/skills/third-link"
+  assert_exists "$home/.agents/skills/third-link"
+  assert_file_contains "$home/.claude/skills/zion-coding-standards/SKILL.md" dono
+  assert_legacy_intact
+  case "$target" in
+    claude-full|all|full)
+      assert_link "$home/.claude/agents/zion-reviewer.md" "$repo/agents/claude/zion-reviewer.md"
+      assert_file_contains "$home/.claude/CLAUDE.md" 'zion-ai:start'
+      assert_file_contains "$home/.claude/CLAUDE.md" 'meu claude' ;;
+  esac
+  case "$target" in
+    codex-full|all|full)
+      assert_link "$home/.codex/agents/zion-reviewer.toml" "$repo/agents/codex/zion-reviewer.toml"
+      assert_file_contains "$home/.codex/AGENTS.md" 'zion-ai:start' ;;
+  esac
+  case "$target" in
+    pi|all)
+      assert_link "$home/.pi/agent/agents/zion-reviewer.md" "$repo/agents/pi-extension/zion-reviewer.md"
+      assert_file_contains "$home/.pi/agent/AGENTS.md" 'zion-ai:start' ;;
+  esac
+  assert_file_contains "$home/.claude/agents/mine.md" 'agente meu'
+done
+
+new_case 'agents list nao mostra skills'
+run --list all --agents
+assert_status 0
+assert_contains 'Conteúdo: só agentes e instruções'
+assert_contains "$home/.claude/CLAUDE.md"
+assert_contains "$home/.codex/agents/zion-coder.toml -> $repo/agents/codex/zion-coder.toml"
+assert_not_contains '/skills/'
+assert_not_contains 'ignorado'
+
+new_case 'agents move arquivo real de agente para backup'
+seed_content_state
+run --install claude-full --agents --yes
+assert_status 0
+assert_link "$home/.claude/agents/zion-scout.md" "$repo/agents/claude/zion-scout.md"
+backups=$(ls "$home/.claude/agents" | grep -c 'zion-scout.md.backup-' || true)
+if [ "$backups" -eq 1 ]; then pass; else fail 'backup do agente real ausente'; fi
+
+new_case 'agents avisa alvos so de skills e segue'
+run --install claude claude-full agy opencode copilot codex --agents --yes
+assert_status 0
+assert_contains 'Aviso: o alvo claude só tem skills'
+assert_contains 'Aviso: o alvo agy só tem skills'
+assert_contains 'Aviso: o alvo opencode só tem skills'
+assert_contains 'Aviso: o alvo copilot só tem skills'
+assert_contains 'Aviso: o alvo codex só tem skills'
+assert_contains 'Alvos: claude-full'
+assert_link "$home/.claude/agents/zion-coder.md" "$repo/agents/claude/zion-coder.md"
+assert_absent "$home/.claude/skills"
+assert_absent "$home/.agents"
+assert_absent "$home/.gemini"
+assert_absent "$home/.config"
+assert_absent "$home/.copilot"
+
+new_case 'agents sem alvo com agentes falha sem alterar'
+seed_content_state
+before=$(snapshot_agents; snapshot_skills)
+run --install claude agy opencode copilot codex --agents --yes
+assert_status 1
+assert_contains 'Nenhum alvo selecionado tem agentes'
+after=$(snapshot_agents; snapshot_skills)
+if [ "$before" = "$after" ]; then pass; else fail 'estado alterado'; fi
+assert_legacy_intact
+assert_absent "$home/.gemini/antigravity"
+
+new_case 'agents list sem alvo com agentes falha'
+run --list claude --agents
+assert_status 1
+assert_contains 'Nenhum alvo selecionado tem agentes'
+
+new_case 'agents com menu filtra alvos'
+feed '4 9
+'
+run --list --agents
+assert_status 0
+assert_contains 'Aviso: o alvo claude só tem skills'
+assert_contains 'Alvos: claude-full'
+
+new_case 'agents com full nao limpa legado'
+seed_content_state
+run --install full --agents --yes
+assert_status 0
+assert_legacy_intact
+assert_not_contains "$home/.local/share/ai-docs"
+
+new_case 'full completo ainda limpa legado'
+seed_content_state
+run --install full --yes
+assert_status 0
+assert_absent "$home/.local/share/ai-docs"
+assert_absent "$home/.local/share/ai-forge"
+assert_absent "$home/.gemini/GEMINI.md"
+
+new_case 'skills e agents juntos equivalem a tudo'
+run --list full --skills --agents
+assert_status 0
+assert_not_contains 'Conteúdo:'
+assert_contains "$home/.claude/CLAUDE.md"
+assert_contains "$home/.claude/skills/zion-coding-standards"
+seed_content_state
+run --install full --skills --agents --yes
+assert_status 0
+assert_absent "$home/.local/share/ai-docs"
+assert_link "$home/.claude/agents/zion-reviewer.md" "$repo/agents/claude/zion-reviewer.md"
+assert_link "$home/.claude/skills/zion-coding-standards" "$repo/skills/zion-coding-standards"
+
+for flags in --skills --agents '--skills --agents'; do
+  new_case "backup com $flags invalido"
+  seed_content_state
+  before=$(snapshot_agents; snapshot_skills)
+  status=0
+  output=$(sh "$repo/setup.sh" --backup $flags --yes 2>&1 < "$stdin_file") || status=$?
+  assert_status 2
+  assert_contains 'Uso:'
+  after=$(snapshot_agents; snapshot_skills)
+  if [ "$before" = "$after" ]; then pass; else fail 'estado alterado'; fi
+done
+
+new_case 'help mostra flags de conteudo'
+run --help
+assert_contains '--skills'
+assert_contains '--agents'
+
+new_case 'force com skills'
+seed_content_state
+before=$(snapshot_agents)
+run --force claude-full --skills
+assert_status 0
+after=$(snapshot_agents)
+if [ "$before" = "$after" ]; then pass; else fail 'agentes alterados'; fi
+assert_link "$home/.claude/skills/zion-coding-standards" "$repo/skills/zion-coding-standards"
+
+if [ -x "$basic/script" ]; then
+  have_pty=yes
+else
+  have_pty=no
+  printf 'AVISO: script ausente, testes de terminal interativo pulados\n'
+fi
+
+if [ "$have_pty" = yes ]; then
+  new_case 'tty install sem alvo pergunta alvos e conteudo'
+  feed '9
+2
+s
+'
+  run_tty --install
+  assert_status 0
+  assert_contains 'Conteúdo da instalação'
+  assert_contains 'Conteúdo: só skills'
+  assert_link "$home/.claude/skills/zion-coding-standards" "$repo/skills/zion-coding-standards"
+  assert_absent "$home/.claude/agents/zion-coder.md"
+  assert_absent "$home/.claude/CLAUDE.md"
+
+  new_case 'tty install sem alvo conteudo agents'
+  feed '9
+3
+s
+'
+  run_tty --install
+  assert_status 0
+  assert_link "$home/.claude/agents/zion-coder.md" "$repo/agents/claude/zion-coder.md"
+  assert_absent "$home/.claude/skills"
+
+  new_case 'tty install sem alvo enter vazio e tudo'
+  feed '9
+
+s
+'
+  run_tty --install
+  assert_status 0
+  assert_link "$home/.claude/agents/zion-coder.md" "$repo/agents/claude/zion-coder.md"
+  assert_link "$home/.claude/skills/zion-coding-standards" "$repo/skills/zion-coding-standards"
+
+  new_case 'tty install com alvo pergunta so conteudo'
+  feed '2
+s
+'
+  run_tty --install --claude
+  assert_status 0
+  assert_contains 'Conteúdo da instalação'
+  assert_not_contains 'Alvos de instalação'
+  assert_contains 'Conteúdo: só skills'
+  assert_absent "$home/.claude/agents/zion-coder.md"
+
+  new_case 'tty install com alvo conteudo invalido'
+  feed '7
+s
+'
+  run_tty --install --claude
+  assert_status 1
+  assert_contains 'Opção inválida'
+  assert_absent "$home/.claude"
+
+  new_case 'tty install conteudo EOF'
+  feed ''
+  run_tty --install --pi
+  assert_failure
+  assert_absent "$home/.pi"
+
+  new_case 'tty install alvos EOF'
+  feed ''
+  run_tty --install
+  assert_failure
+  assert_absent "$home/.claude"
+
+  new_case 'tty install alvos so skills nao pergunta conteudo'
+  feed 's
+'
+  run_tty --install claude agy
+  assert_status 0
+  assert_not_contains 'Conteúdo da instalação'
+  assert_link "$home/.claude/skills/zion-coding-standards" "$repo/skills/zion-coding-standards"
+
+  new_case 'tty install com flag nao pergunta conteudo'
+  feed 's
+'
+  run_tty --install --claude --skills
+  assert_status 0
+  assert_not_contains 'Conteúdo da instalação'
+  assert_absent "$home/.claude/agents/zion-coder.md"
+
+  new_case 'tty install sem alvo e com flag pergunta alvos'
+  feed '9
+s
+'
+  run_tty --install --agents
+  assert_status 0
+  assert_contains 'Alvos de instalação'
+  assert_not_contains 'Conteúdo da instalação'
+  assert_absent "$home/.claude/skills"
+
+  new_case 'tty install yes nao pergunta'
+  feed ''
+  run_tty --install --claude --yes
+  assert_status 0
+  assert_not_contains 'Conteúdo da instalação'
+  assert_link "$home/.claude/agents/zion-coder.md" "$repo/agents/claude/zion-coder.md"
+  assert_link "$home/.claude/skills/zion-coding-standards" "$repo/skills/zion-coding-standards"
+
+  new_case 'tty install yes sem alvo mostra uso'
+  feed ''
+  run_tty --install --yes
+  assert_status 0
+  assert_contains 'Uso: sh setup.sh --list'
+
+  new_case 'tty install confirmacao negada'
+  feed '1
+n
+'
+  run_tty --install --claude
+  assert_status 1
+  assert_contains 'Setup cancelado'
+  assert_absent "$home/.claude/skills"
+
+  new_case 'tty list nao pergunta conteudo'
+  feed ''
+  run_tty --list --claude
+  assert_status 0
+  assert_not_contains 'Conteúdo da instalação'
+fi
+
+new_case 'pipe install com alvo nao pergunta conteudo'
+feed 's
+'
+run --install --claude
+assert_status 0
+assert_not_contains 'Conteúdo da instalação'
+assert_link "$home/.claude/agents/zion-coder.md" "$repo/agents/claude/zion-coder.md"
+assert_link "$home/.claude/skills/zion-coding-standards" "$repo/skills/zion-coding-standards"
+
+new_case 'pipe install sem alvo mostra uso'
+feed '9
+s
+'
+run --install
+assert_status 0
+assert_contains 'Uso: sh setup.sh --list'
+assert_absent "$home/.claude"
+
+new_case 'menu de alvos explica opcoes'
+feed '9
+'
+run --list
+assert_contains '4) claude'
+assert_contains 'só skills'
+assert_contains '9) claude-full'
+assert_contains 'skills, agentes e instruções'
+
+seed_legacy() {
+  mkdir -p "$home/.local/share/ai-docs" "$home/.local/share/ai-forge"
+}
+
+make_fake_checkout() {
+  fake="$home/checkout"
+  mkdir -p "$fake"
+  cp -R "$repo/skills" "$repo/agents" "$fake/"
+  cp "$repo/setup.sh" "$repo/skills.txt" "$repo/AGENTS.md" "$fake/"
+  mkdir -p "$fake/scripts"
+}
+
+run_fake() {
+  status=0
+  output=$(sh "$fake/setup.sh" "$@" 2>&1 < "$stdin_file") || status=$?
+}
+
+new_case 'skills compartilhadas por link com skill real'
+mkdir -p "$home/.agents/skills/zion-coding-standards" "$home/.claude"
+printf 'real\n' > "$home/.agents/skills/zion-coding-standards/SKILL.md"
+ln -s "$home/.agents/skills" "$home/.claude/skills"
+seed_legacy
+run --install full --yes
+assert_status 0
+assert_link "$home/.agents/skills/zion-coding-standards" "$repo/skills/zion-coding-standards"
+count=$(ls "$home/.agents/skills" | grep -c 'zion-coding-standards.backup-' || true)
+if [ "$count" -eq 1 ]; then pass; else fail "backups de skill compartilhada: $count"; fi
+assert_absent "$home/.local/share/ai-docs"
+
+new_case 'pasta de skills link quebrado aborta sem apagar legado'
+mkdir -p "$home/.claude"
+ln -s "$home/nowhere" "$home/.claude/skills"
+seed_legacy
+run --install full --yes
+assert_failure
+assert_contains 'recusad'
+assert_legacy_intact_dirs() { assert_exists "$home/.local/share/ai-docs"; assert_exists "$home/.local/share/ai-forge"; }
+assert_legacy_intact_dirs
+assert_absent "$home/.agents"
+assert_absent "$home/.codex"
+if [ -L "$home/.claude/skills" ] && [ "$(readlink "$home/.claude/skills")" = "$home/nowhere" ]; then pass; else fail 'link quebrado alterado'; fi
+
+new_case 'pasta de skills que e arquivo aborta'
+mkdir -p "$home/.claude"
+printf 'x\n' > "$home/.claude/skills"
+seed_legacy
+run --install full --yes
+assert_failure
+assert_contains 'recusad'
+assert_legacy_intact_dirs
+assert_file_contains "$home/.claude/skills" x
+
+new_case 'pasta de agents somente leitura aborta sem apagar legado'
+mkdir -p "$home/.claude/agents"
+ln -s "$repo/agents/claude/zion-coder.md" "$home/.claude/agents/zion-coder.md"
+chmod 555 "$home/.claude/agents"
+seed_legacy
+run --install full --yes
+status_saved=$status
+chmod 755 "$home/.claude/agents"
+status=$status_saved
+assert_failure
+assert_contains 'recusad'
+assert_legacy_intact_dirs
+assert_link "$home/.claude/agents/zion-coder.md" "$repo/agents/claude/zion-coder.md"
+assert_absent "$home/.claude/skills"
+
+for flag in '' --skills --agents; do
+  new_case "destino dentro do checkout com ${flag:-tudo}"
+  make_fake_checkout
+  mkdir -p "$home/.claude"
+  case "$flag" in
+    --agents) ;;
+    *) ln -s "$fake/skills" "$home/.claude/skills" ;;
+  esac
+  case "$flag" in
+    --skills) ;;
+    *) ln -s "$fake/agents/claude" "$home/.claude/agents" ;;
+  esac
+  seed_legacy
+  before=$(ls -R "$fake")
+  run_fake --install full $flag --yes
+  assert_failure
+  assert_contains 'recusad'
+  after=$(ls -R "$fake")
+  if [ "$before" = "$after" ]; then pass; else fail 'checkout alterado'; fi
+  assert_legacy_intact_dirs
+  assert_absent "$home/.agents"
+done
+
+new_case 'link pessoal com nome de agente aparece em removidos'
+mkdir -p "$home/mine" "$home/.claude/agents" "$home/.codex/agents" "$home/.pi/agent/agents"
+: > "$home/mine/a"
+ln -s "$home/mine/a" "$home/.claude/agents/zion-perf.md"
+ln -s "$home/mine/a" "$home/.codex/agents/zion-perf.toml"
+ln -s "$home/mine/a" "$home/.pi/agent/agents/zion-perf.md"
+run --list all
+assert_contains "  - $home/.claude/agents/zion-perf.md"
+assert_contains "  - $home/.codex/agents/zion-perf.toml"
+assert_contains "  - $home/.pi/agent/agents/zion-perf.md"
+
+new_case 'pi fora da home com full e skills'
+outside="$root/case-$case_number/outside"
+mkdir -p "$outside"
+status=0
+output=$(PI_CODING_AGENT_DIR="$outside" sh "$repo/setup.sh" --install full --skills --yes 2>&1 < "$stdin_file") || status=$?
+assert_status 0
+assert_not_contains 'Pi:'
+assert_absent "$outside/agents"
+assert_link "$home/.claude/skills/zion-coding-standards" "$repo/skills/zion-coding-standards"
+
+new_case 'pi fora da home com full e agents segue recusado'
+outside="$root/case-$case_number/outside"
+mkdir -p "$outside"
+status=0
+output=$(PI_CODING_AGENT_DIR="$outside" sh "$repo/setup.sh" --install full --agents --yes 2>&1 < "$stdin_file") || status=$?
+assert_status 1
+assert_contains 'recusad'
+
+new_case 'plano mostra Pi so quando recebe algo'
+run --list full --skills
+assert_not_contains 'Pi:'
+run --list pi --skills
+assert_contains 'Pi:'
+run --list full --agents
+assert_contains 'Pi:'
+
+new_case 'texto de full menciona Pi'
+run --help
+assert_contains 'full         Claude Code e Codex completos, agentes e instruções do Pi'
+feed '9
+'
+run --list
+assert_contains 'agentes e instruções do Pi'
+feed ''
+
+new_case 'HOME com tab recusado'
+tab_home="$root/case-$case_number/ho	me"
+mkdir -p "$tab_home"
+status=0
+output=$(HOME="$tab_home" sh "$repo/setup.sh" --install claude --yes 2>&1 < "$stdin_file") || status=$?
+assert_status 1
+assert_contains 'HOME inválido'
+assert_absent "$tab_home/.claude"
+
+new_case 'HOME com quebra de linha recusado'
+nl_home="$root/case-$case_number/ho
+me"
+mkdir -p "$nl_home"
+status=0
+output=$(HOME="$nl_home" sh "$repo/setup.sh" --install claude --yes 2>&1 < "$stdin_file") || status=$?
+assert_status 1
+assert_contains 'HOME inválido'
+assert_absent "$nl_home/.claude"
+
+new_case 'PI_CODING_AGENT_DIR com tab e quebra de linha recusado'
+pi_tab="$home/p	i"
+pi_nl="$home/p
+i"
+status=0
+output=$(PI_CODING_AGENT_DIR="$pi_tab" sh "$repo/setup.sh" --install pi --yes 2>&1 < "$stdin_file") || status=$?
+assert_status 1
+assert_contains 'PI_CODING_AGENT_DIR inválido'
+assert_absent "$pi_tab"
+status=0
+output=$(PI_CODING_AGENT_DIR="$pi_nl" sh "$repo/setup.sh" --install pi --yes 2>&1 < "$stdin_file") || status=$?
+assert_status 1
+assert_contains 'PI_CODING_AGENT_DIR inválido'
+assert_absent "$pi_nl"
+
+new_case 'synced e impeccable sao preservados'
+mkdir -p "$home/third" "$home/.claude/skills/synced" "$home/.agents/skills/synced" "$home/.agents/skills/old-skill"
+printf 'conta\n' > "$home/.claude/skills/synced/SKILL.md"
+ln -s "$home/third" "$home/.claude/skills/impeccable"
+ln -s "$home/third" "$home/.agents/skills/impeccable"
+run --list full
+assert_not_contains "skills/synced"
+assert_not_contains "skills/impeccable"
+assert_contains 'synced'
+assert_contains "  - $home/.agents/skills/old-skill"
+run --install full --yes
+assert_status 0
+assert_file_contains "$home/.claude/skills/synced/SKILL.md" conta
+assert_exists "$home/.agents/skills/synced"
+assert_link "$home/.claude/skills/impeccable" "$home/third"
+assert_link "$home/.agents/skills/impeccable" "$home/third"
+assert_absent "$home/.agents/skills/old-skill"
+ls "$home/.claude/skills" "$home/.agents/skills" | grep -q backup-.*synced && fail 'synced em backup' || pass
+
+new_case 'agentes de Claude e Pi na mesma pasta real colidem'
+mkdir -p "$home/.claude/agents" "$home/.pi/agent"
+ln -s "$home/.claude/agents" "$home/.pi/agent/agents"
+seed_legacy
+before=$(ls -A "$home/.claude/agents")
+run --install full --yes
+assert_failure
+assert_contains 'recusad'
+assert_legacy_intact_dirs
+after=$(ls -A "$home/.claude/agents")
+if [ "$before" = "$after" ]; then pass; else fail 'agentes alterados'; fi
+assert_absent "$home/.claude/skills"
+
+new_case 'agentes de Claude e Pi com PI_CODING_AGENT_DIR igual a pasta do Claude'
+mkdir -p "$home/.claude"
+status=0
+output=$(PI_CODING_AGENT_DIR="$home/.claude" sh "$repo/setup.sh" --install claude-full pi --agents --yes 2>&1 < "$stdin_file") || status=$?
+assert_failure
+assert_contains 'recusad'
+assert_absent "$home/.claude/agents"
+
+new_case 'agentes de Claude e Codex na mesma pasta real funcionam'
+mkdir -p "$home/.claude/agents" "$home/.codex"
+ln -s "$home/.claude/agents" "$home/.codex/agents"
+run --install claude-full codex-full --agents --yes
+assert_status 0
+assert_link "$home/.claude/agents/zion-coder.md" "$repo/agents/claude/zion-coder.md"
+assert_link "$home/.claude/agents/zion-coder.toml" "$repo/agents/codex/zion-coder.toml"
+
+new_case 'destino de skills dentro do legado com limpeza ativa'
+mkdir -p "$home/.local/share/ai-docs/skills/zion-coding-standards" "$home/.claude"
+printf 'real\n' > "$home/.local/share/ai-docs/skills/zion-coding-standards/SKILL.md"
+ln -s "$home/.local/share/ai-docs/skills" "$home/.claude/skills"
+run --install full --yes
+assert_failure
+assert_contains 'recusad'
+assert_file_contains "$home/.local/share/ai-docs/skills/zion-coding-standards/SKILL.md" real
+assert_absent "$home/.agents"
+
+new_case 'destino de instrucoes dentro do legado com limpeza ativa'
+mkdir -p "$home/.local/share/ai-docs/codex"
+ln -s "$home/.local/share/ai-docs/codex" "$home/.codex"
+run --install full --yes
+assert_failure
+assert_contains 'recusad'
+assert_absent "$home/.local/share/ai-docs/codex/AGENTS.md"
+assert_absent "$home/.claude"
+
+new_case 'destino dentro do legado sem limpeza ativa continua valido'
+mkdir -p "$home/.local/share/ai-docs/skills" "$home/.claude"
+ln -s "$home/.local/share/ai-docs/skills" "$home/.claude/skills"
+run --install claude-full --skills --yes
+assert_status 0
+assert_link "$home/.local/share/ai-docs/skills/zion-coding-standards" "$repo/skills/zion-coding-standards"
+
+new_case 'checkout dentro de caminho de remocao'
+make_fake_checkout
+mkdir -p "$home/.local/share/ai-docs"
+mv "$fake" "$home/.local/share/ai-docs/checkout"
+fake="$home/.local/share/ai-docs/checkout"
+run_fake --install full --yes
+assert_failure
+assert_contains 'recusad'
+assert_exists "$fake/setup.sh"
+assert_exists "$fake/skills/zion-coding-standards/SKILL.md"
+assert_absent "$home/.claude"
+
+new_case 'checkout dentro de pasta que iria para backup'
+make_fake_checkout
+mkdir -p "$home/.agents/skills"
+mv "$fake" "$home/.agents/skills/mycheckout"
+fake="$home/.agents/skills/mycheckout"
+run_fake --install codex-full --yes
+assert_failure
+assert_contains 'recusad'
+assert_exists "$fake/setup.sh"
+assert_exists "$fake/skills/zion-coding-standards/SKILL.md"
 
 printf '\n%s verificações, %s falhas\n' "$checks" "$failures"
 [ "$failures" -eq 0 ]

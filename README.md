@@ -35,12 +35,16 @@ sh setup.sh --install [alvos...] [--yes] # instala os alvos escolhidos
 sh setup.sh --install all                # instala o conteúdo para todos os alvos suportados
 sh setup.sh --install --claude --codex   # configura Claude Code e Codex completos
 sh setup.sh --install --pi               # instala skills, instruções e perfis para Pi
+sh setup.sh --install                    # em terminal, pergunta os alvos e o conteúdo
+sh setup.sh --install --claude           # em terminal, pergunta só o conteúdo (tudo, skills ou agentes)
+sh setup.sh --install --claude --skills  # só skills, sem agentes nem instruções
+sh setup.sh --install --codex --agents   # só agentes e instruções, sem skills
 ```
 
 | Alvo | Instala |
 |---|---|
 | `all` | Conteúdo para Pi, Claude Code, Codex, Antigravity, OpenCode e Copilot |
-| `full` | Claude Code e Codex completos, com limpeza do legado |
+| `full` | Claude Code e Codex completos, mais agentes e instruções do Pi, com limpeza do legado |
 | `pi` | Skills em `~/.pi/agent/skills`, instruções em `~/.pi/agent/AGENTS.md` e perfis da extensão em `~/.pi/agent/agents` |
 | `claude` | Skills em `~/.claude/skills` |
 | `codex` | Skills em `~/.agents/skills` |
@@ -50,11 +54,11 @@ sh setup.sh --install --pi               # instala skills, instruções e perfis
 | `claude-full` ou `--claude` | `claude` + agentes Markdown e `~/.claude/CLAUDE.md` |
 | `codex-full` ou `--codex` | `codex` + agentes TOML e `~/.codex/AGENTS.md` |
 
-Sem alvo, `--install` mostra o uso e encerra sem instalar. Pi core reconhece skills no formato Agent Skills e instruções em `AGENTS.md`, mas não oferece perfis de subagente. Os dotfiles já referenciam a extensão de usuário [zion-subagents](https://github.com/ze-fernando/zion-subagents); `--pi` instala os seis perfis no formato Markdown YAML dela, em `~/.pi/agent/agents` (ou `$PI_CODING_AGENT_DIR/agents`), sem instalar a extensão. O bloco Zion é atualizado em `~/.pi/agent/AGENTS.md` (ou `$PI_CODING_AGENT_DIR/AGENTS.md`), preservando instruções pessoais e blocos ai-memory.
+Sem alvo, `--install` em terminal pergunta os alvos e depois o conteúdo (tudo, só skills ou só agentes e instruções; Enter escolhe tudo). Com um alvo que tenha agentes, pergunta apenas o conteúdo; `--skills` ou `--agents` dispensam a pergunta, e alvos só de skills (`claude`, `codex`, `agy`, `opencode`, `copilot`) são avisados e ignorados com `--agents`. Com `--yes`, `--force` ou entrada que não seja terminal não há perguntas: com alvo instala tudo e sem alvo mostra o uso. `--list` e `--backup` não perguntam o conteúdo, e `--backup` não aceita `--skills` nem `--agents`. A limpeza do legado de `full` só ocorre com conteúdo tudo. Pi core reconhece skills no formato Agent Skills e instruções em `AGENTS.md`, mas não oferece perfis de subagente. Os dotfiles já referenciam a extensão de usuário [zion-subagents](https://github.com/ze-fernando/zion-subagents); `--pi` instala os seis perfis no formato Markdown YAML dela, em `~/.pi/agent/agents` (ou `$PI_CODING_AGENT_DIR/agents`), sem instalar a extensão. O bloco Zion é atualizado em `~/.pi/agent/AGENTS.md` (ou `$PI_CODING_AGENT_DIR/AGENTS.md`), preservando instruções pessoais e blocos ai-memory.
 
 O que acontece na instalação
 
-1. No `full`, remove as instalações antigas do ai-docs e do AI Forge. Nas pastas de skills dos alvos escolhidos, remove links simbólicos de terceiros e move pastas e arquivos reais para `<nome>.backup-<data>`. Preserva `ai-memory-*`, `herdr-board`, itens iniciados por ponto e entradas `*.backup-*`. Os alvos do Codex atualizam `~/.agents/skills`, que é compartilhada com outros runtimes.
+1. No `full`, remove as instalações antigas do ai-docs e do AI Forge. Nas pastas de skills dos alvos escolhidos, remove links simbólicos de terceiros e move pastas e arquivos reais para `<nome>.backup-<data>`. Preserva `ai-memory-*`, `herdr-board`, `synced`, `impeccable`, itens iniciados por ponto e entradas `*.backup-*`. Os alvos do Codex atualizam `~/.agents/skills`, que é compartilhada com outros runtimes.
 2. Cria os links das skills Zion e, nos alvos completos, dos perfis de agente nativos.
 3. Nos alvos completos, atualiza o bloco de instruções do Zion no arquivo local de cada runtime. As instruções pessoais e os blocos do ai-memory são preservados. Rode o setup novamente para atualizar a cópia das regras após mudanças no checkout.
 

@@ -69,7 +69,7 @@ Siga `docs/models.md`. O nível topo (Astra, Fable, Carbon) nunca é usado sem p
 
 ## Instalação
 
-`sh setup.sh --install [alvos]` instala por alvo. `all` instala skills nos runtimes Pi, Claude Code, Codex, Antigravity, OpenCode e Copilot; `--claude` e `--codex` configuram os runtimes completos e seus perfis nativos. `--pi` instala skills compatíveis com Pi. `full` continua configurando Claude Code e Codex completos e remove o legado ai-docs e Forge. Sem alvo, `--install` mostra o uso e encerra sem instalar. Execute a instalação real somente com autorização explícita do usuário e depois de mostrar o resultado de `sh setup.sh --list`.
+`sh setup.sh --install [alvos]` instala por alvo. `all` instala skills nos runtimes Pi, Claude Code, Codex, Antigravity, OpenCode e Copilot; `--claude` e `--codex` configuram os runtimes completos e seus perfis nativos. `--pi` instala skills compatíveis com Pi. `full` continua configurando Claude Code e Codex completos e remove o legado ai-docs e Forge. Sem alvo, `--install` em terminal pergunta os alvos e o conteúdo (tudo, só skills ou só agentes); com alvo que tenha agentes pergunta só o conteúdo; `--skills` e `--agents` dispensam a pergunta. Com `--yes`, `--force` ou entrada fora de terminal não há perguntas: sem alvo mostra o uso e encerra sem instalar, e com alvo instala tudo. Execute a instalação real somente com autorização explícita do usuário e depois de mostrar o resultado de `sh setup.sh --list`.
 
 ## Continuidade de contexto
 
