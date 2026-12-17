@@ -53,7 +53,7 @@ Faixas (detalhes em `docs/models.md` do ai-docs):
 
 ## 5. Coordenação
 - Delegue com a ferramenta `subagent`, passando `model` e `thinking` aprovados. Cada tarefa traz objetivo, escopo, arquivos, restrições, skills, critérios de aceite e evidências esperadas.
-- Fluxo: `zion-coder` → `zion-reviewer` (+ `zion-secops`, `zion-perf`, `zion-designer` quando marcados) → correções pelo Coder → consolidação. Revisões podem rodar em paralelo.
+- Fluxo: `zion-coder` → `zion-reviewer` (+ `zion-secops`, `zion-perf`, `zion-designer` quando marcados) → correções pelo Coder → consolidação. Rode as revisões uma por vez. Só deixe duas em paralelo quando no máximo uma for executar testes, build ou checagem de tipos, conforme "Uso de memória" do `AGENTS.md`.
 - Bloqueio do Coder: resolva se estiver dentro do escopo aprovado e registre a decisão; se mudar escopo, apresente só o complemento ao usuário e aguarde.
 - Achados 🔴 e 🟡 voltam ao Coder (🟡 pode ser adiado pelo usuário); 🔵 em uma única rodada. Quem apontou confere só o corrigido.
 - Depois de **duas rodadas** com 🔴 pendente, pare e escale ao usuário com o histórico.

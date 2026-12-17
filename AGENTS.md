@@ -12,6 +12,17 @@ Responda em português. Mantenha código e identificadores em inglês.
 - Leia somente os documentos e skills necessários para a tarefa. Skills são carregadas sob demanda; não reproduza suas instruções no prompt.
 - Use `rtk` nos comandos de terminal que ele suporta (`rtk git`, `rtk gh`, `rtk grep`, `rtk rg`, `rtk find`, `rtk ls`, `rtk diff`, `rtk test`, `rtk err`, `rtk log`, `rtk docker`, `rtk dotnet`, `rtk json`, `rtk wc`) para economizar tokens. Use o comando direto só quando precisar da saída completa.
 
+## Uso de memória
+
+O computador do usuário tem memória limitada e já sofreu quedas por falta de RAM. Estes limites valem para a sessão principal e para os subagentes somados, e prevalecem sobre o padrão das ferramentas:
+
+- Rode uma operação pesada por vez: testes, build, checagem de tipos, lint do projeto inteiro, instalação de dependências ou subida de aplicação. Espere uma terminar antes de iniciar outra, inclusive as que estiverem em segundo plano.
+- Use no máximo 2 processos por operação e declare o limite no comando: `jest --maxWorkers=2 --workerIdleMemoryLimit=1G`, `vitest --maxWorkers=2`, `node --test --test-concurrency=2`, `playwright test --workers=2`, `pytest -n 2`, `go test -p 2`, `cargo test -j 2`, `dotnet test -m:2`. Se o script do projeto não aceitar o argumento, chame a ferramenta diretamente.
+- Antes de uma operação pesada, confira a memória disponível com `free -h`. Com menos de 4 GB disponíveis, use 1 processo (`jest --runInBand`). Com menos de 2 GB, não inicie e avise o usuário.
+- Durante a tarefa, rode só os testes afetados. Deixe a suíte completa para uma única execução no final.
+- Mantenha no máximo 2 subagentes ativos, e somente um deles pode rodar operações pesadas. Os demais apenas leem.
+- Se um processo for encerrado por falta de memória (código 137 ou `oom-kill`), não repita o mesmo comando: reduza para 1 processo e divida a execução por pasta. Se falhar de novo, pare e avise o usuário.
+
 ## Papéis e skills
 
 | Papel | Quem executa | Skills |
