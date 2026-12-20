@@ -15,3 +15,6 @@ Aplica tudo de `zion-stack-react`, com estas regras adicionais:
 - Entradas de server actions validadas com Zod.
 - Não migrar router ou major de versão sem pedido.
 - Medir antes de otimizar (bundle, hidratação).
+- O portão de entrega é `next build`, não só `tsc --noEmit`: params e searchParams assíncronos, tipos gerados de rota e limites entre Server e Client Component só quebram no build.
+- Variáveis `NEXT_PUBLIC_*` são fixadas no build. Trocar o valor no servidor não muda o front sem novo build; em imagem Docker, passe como build arg.
+- Em container com `output: "standalone"`, defina `HOSTNAME=0.0.0.0` e `PORT` no runtime; sem isso o servidor escuta só no localhost e o proxy reverso responde 502.

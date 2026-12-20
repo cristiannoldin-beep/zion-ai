@@ -49,6 +49,8 @@ Fora sem autorização caso a caso: Snyk, Socket, SonarQube, Safety (enviam cód
 12. **Containers e IaC:** imagem base mínima e fixada, usuário não root, capabilities mínimas, sem socket do Docker; IaC sem recursos públicos abertos; segredos em cofre, não em variável exposta.
 13. **Código malicioso:** rede oculta, busca por credenciais, ofuscação, ativação condicional, contas ou chaves escondidas.
 
+Em sondagem local de arquivos expostos (`.env`, `.git`, `sitemap.xml`, source maps), status 200 não prova nada em SPA com rota catch-all: todo caminho devolve a home com 200. Confira o corpo e o `content-type` antes de registrar achado ou de considerar o arquivo presente.
+
 Não marque uma fronteira como segura só porque existe um middleware ou sanitizador: confirme que todo caminho até o ponto sensível passa por ele e que a falha fecha.
 
 ## 5. Verificação adversarial

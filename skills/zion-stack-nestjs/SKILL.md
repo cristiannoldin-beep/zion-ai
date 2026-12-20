@@ -39,6 +39,12 @@ src/
 - Endpoints protegidos por guard; rota pública só quando o plano disser.
 - Swagger com `@nestjs/swagger` quando o projeto já usa.
 
+## Banco em produção
+- Schema muda por migration versionada: `prisma migrate dev` no desenvolvimento e `prisma migrate deploy` no deploy. `prisma db push` fica para protótipo: em mudança que cria ou troca índice único, ou remove coluna ou tabela, ele para com aviso de perda de dados e derruba o boot do container.
+- Mudança incompatível vai em três deploys: adiciona o novo (coluna, tabela ou índice), migra dados e código, só então remove o antigo. A versão anterior da aplicação continua funcionando durante o deploy e o rollback não exige desfazer o banco.
+- Checkout, clone ou worktree novo: rode `prisma generate` antes de `tsc` ou dos testes. Sem o client gerado aparecem dezenas de erros `is of type 'unknown'` em arquivos que a tarefa não tocou.
+- Imagem Docker: prefira base Debian slim. Em Alpine o engine depende do `openssl` e do binário musl corretos, e a falha no boot nem sempre traz mensagem clara.
+
 ## Testes
 - Unitário do service com repository/Prisma mockado na fronteira.
 - e2e dos controllers com Supertest cobrindo status e formato.

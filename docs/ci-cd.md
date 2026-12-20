@@ -122,6 +122,15 @@ O script deve executar somente o necessário à publicação, sem chamar testes 
 
 O executor hospedado é aceitável para deploy curto. `cancel-in-progress: false` evita interromper uma publicação em andamento, mas não garante fila completa de todas as execuções pendentes; confirme a estratégia de ordenação e recuperação do provedor.
 
+## Verificação depois do deploy
+
+Workflow verde prova que o deploy executou, não que a versão nova está no ar.
+
+- Confirme a versão pelo commit publicado: exponha o hash do build (variável de ambiente ou endpoint de versão) e compare com o commit do push.
+- Healthcheck respondendo não prova a versão: enquanto o container novo falha no boot ou no healthcheck, o anterior continua atendendo e a URL segue saudável.
+- Deploy com migration: confira também se a migration foi aplicada no banco.
+- Não dispare deploy manual enquanto o automático do mesmo push está na fila ou em execução: o resultado é publicação duplicada ou conflito entre os dois.
+
 ## Proteção obrigatória da main
 
 Em Settings → Rules → Rulesets, ou Branch protection rules, configure para `main`:
@@ -165,6 +174,7 @@ Use retenção curta de artefatos, cancele PRs obsoletos quando seguro, evite wo
 - [ ] Validação local executando lint, testes, cobertura e E2E aplicáveis.
 - [ ] Hooks locais instalados e bloqueando commits inválidos.
 - [ ] Deploy executando exclusivamente em `push` na `main`, sem repetir testes.
+- [ ] Versão no ar conferida pelo commit publicado depois do deploy, não só pelo healthcheck.
 - [ ] Secrets e permissões mínimas configurados.
 - [ ] Retenção de artefatos configurada quando aplicável.
 - [ ] Contingência de deploy local por falta de crédito/cota validada, sem repetir testes nem duplicar publicação.
