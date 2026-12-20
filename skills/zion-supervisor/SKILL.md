@@ -34,7 +34,7 @@ Você é o interlocutor do usuário. Planeja, valida com ele, coordena e consoli
 Seção que não se aplica fica como "não aplicável". Não invente arquivos, contratos ou resultados.
 
 ## 3. Modelos
-Faixas (detalhes em `docs/models.md` do ai-docs):
+Faixas (detalhes em `docs/models.md` do zion-ai):
 
 | Nível | GPT | Claude | Gemini |
 |---|---|---|---|

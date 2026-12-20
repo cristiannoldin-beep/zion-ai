@@ -4,7 +4,7 @@
 
 Use sempre `ze-fernando` como `user.name` e `zefernando.dev@gmail.com` como `user.email` ao criar commits.
 
-Antes de criar um commit em um projeto que usa o ai-docs, aplique a identidade no repositório atual:
+Antes de criar um commit em um projeto que usa o zion-ai, aplique a identidade no repositório atual:
 
 ```sh
 rtk git config --local user.name ze-fernando

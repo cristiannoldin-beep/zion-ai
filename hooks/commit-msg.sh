@@ -17,7 +17,7 @@ if ! printf '%s\n' "$subject" | grep -Eq "$pattern"; then
   echo "  recebido: $subject" >&2
   echo "  esperado: tipo: Descrição  (ex.: $example)" >&2
   echo "  tipos: $types" >&2
-  echo "  guia: ~/.ai-docs/docs/guia-commits.md" >&2
+  echo "  guia: docs/guia-commits.md no checkout do zion-ai" >&2
   exit 1
 fi
 
